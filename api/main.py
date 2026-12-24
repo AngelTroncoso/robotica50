@@ -428,6 +428,7 @@ def post_episode(req: EpisodeRequest) -> EpisodeResponse:
 
     - **brain=dummy** — random torque policy (fast, deterministic with seed)
     - **brain=openai** — GPT controls the pendulum step by step (requires OPENAI_API_KEY)
+    - **brain=gemini** — Gemini controls the pendulum step by step (requires GEMINI_API_KEY, free tier available)
     """
     try:
         summary, trajectory, brain_label = _run_episode(req)
