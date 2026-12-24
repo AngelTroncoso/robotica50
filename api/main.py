@@ -5,12 +5,13 @@ Exposes:
   GET  /health    — health check (Render probe)
   POST /episode   — run a full simulation episode
   GET  /episode/{episode_id}/trajectory — replay a stored trajectory
+  GET  /docs      — Swagger UI (automatic)
 """
 from __future__ import annotations
 
 import json
-import tempfile
 import os
+import tempfile
 from typing import Any
 
 import numpy as np
@@ -23,6 +24,8 @@ from body.sim_config import SimConfig
 from world.scenarios.balance_1dof import Balance1DOF
 from world.sim_loop import SimLoop, EpisodeSummary
 from brain_interface.dummy_brain import DummyBrain
+from brain_interface.external_stub import ExternalBrainStub
+from body.sensors_actuators.observation import Observation, Action
 from telemetry.episode_logger import EpisodeLogger
 from telemetry.loop_profiler import LoopProfiler
 from telemetry.trajectory_store import TrajectoryStore
@@ -32,7 +35,15 @@ from telemetry.trajectory_store import TrajectoryStore
 # App
 # ---------------------------------------------------------------------------
 
-app = FastAPI(title="robotica", version="0.1.0")
+app = FastAPI(
+    title="🤖 Robotica API",
+    description=(
+        "Simulated decoupled body for AI integration. "
+        "Connect a DummyBrain (random policy) or an OpenAI LLM to control "
+        "a 1-DOF inverted pendulum and observe what the AI learns."
+    ),
+    version="0.1.0",
+)
 
 
 @app.on_event("startup")
@@ -41,18 +52,115 @@ def _startup() -> None:
 
 
 # ---------------------------------------------------------------------------
+# LLM Brain
+# ---------------------------------------------------------------------------
+
+class LLMBrain(ExternalBrainStub):
+    """Controls the pendulum by asking GPT for a torque value each step.
+
+    The LLM receives the current angle, angular velocity, and homeostatic
+    state, and must respond with a single float between -5.0 and 5.0.
+    The conversation history grows within an episode so the LLM can see
+    how its past decisions affected the system.
+    """
+
+    def __init__(self, model: str = "gpt-4o-mini") -> None:
+        try:
+            import openai
+        except ImportError as exc:
+            raise ImportError("openai package required: pip install openai") from exc
+
+        api_key = os.environ.get("OPENAI_API_KEY")
+        if not api_key:
+            raise ValueError("OPENAI_API_KEY environment variable is not set")
+
+        self._client = openai.OpenAI(api_key=api_key)
+        self._model = model
+        self._messages: list[dict[str, str]] = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a motor controller for a 1-DOF inverted pendulum. "
+                    "Your goal is to keep the pendulum upright (angle θ = 0). "
+                    "Each turn you receive the current state and must reply with "
+                    "ONLY a single number between -5.0 and 5.0: the torque to apply. "
+                    "Positive torque pushes right, negative pushes left. "
+                    "No explanation, no units — just the number."
+                ),
+            }
+        ]
+        self._last_obs: Observation | None = None
+
+    def perceive(self, obs: Observation, symbolic_context: dict | None = None) -> None:
+        self._last_obs = obs
+
+    def decide(self) -> Action:
+        obs = self._last_obs
+        if obs is None:
+            return Action(joint_torques=[0.0])
+
+        user_msg = (
+            f"θ={obs.joint_positions[0]:.4f} rad  "
+            f"ω={obs.joint_velocities[0]:.4f} rad/s  "
+            f"energy={obs.vital_signs.energy:.2f}  "
+            f"viability={obs.vital_signs.viability:.2f}"
+        )
+        self._messages.append({"role": "user", "content": user_msg})
+
+        response = self._client.chat.completions.create(
+            model=self._model,
+            messages=self._messages,
+            max_tokens=10,
+            temperature=0.2,
+        )
+        reply = response.choices[0].message.content.strip()
+        self._messages.append({"role": "assistant", "content": reply})
+
+        try:
+            torque = float(reply)
+        except ValueError:
+            # If the LLM returned something non-numeric, extract the first number
+            import re
+            nums = re.findall(r"-?\d+\.?\d*", reply)
+            torque = float(nums[0]) if nums else 0.0
+
+        return Action(joint_torques=[torque])
+
+    def learn_step(
+        self,
+        obs: Observation,
+        action: Action,
+        reward: float,
+        next_obs: Observation,
+        done: bool,
+    ) -> None:
+        # Optionally feed the reward back into the conversation so the LLM
+        # can adapt its strategy within the episode.
+        self._messages.append(
+            {"role": "user", "content": f"[reward={reward:.4f}]"}
+        )
+
+
+# ---------------------------------------------------------------------------
 # Schemas
 # ---------------------------------------------------------------------------
 
 class EpisodeRequest(BaseModel):
-    seed: int | None = Field(default=42)
-    dt: float = Field(default=0.02)
-    gravity: float = Field(default=-9.81)
-    noise_std: float = Field(default=0.01)
-    brain_timeout_ms: float = Field(default=50.0)
-    safe_stop_viability: float = Field(default=0.2)
-    max_steps: int = Field(default=200)
-    brain: str = Field(default="dummy")
+    seed: int | None = Field(default=42, description="RNG seed for determinism. None = random.")
+    dt: float = Field(default=0.02, description="Simulation timestep in seconds.")
+    gravity: float = Field(default=-9.81, description="Gravitational acceleration (m/s²).")
+    noise_std: float = Field(default=0.01, description="Gaussian sensor noise std deviation.")
+    brain_timeout_ms: float = Field(default=200.0, description="Watchdog timeout per step (ms). Increase for LLM.")
+    safe_stop_viability: float = Field(default=0.2, description="Viability threshold for safe-stop.")
+    max_steps: int = Field(default=200, description="Maximum steps per episode.")
+    brain: str = Field(
+        default="dummy",
+        description="Brain type: 'dummy' (random policy) or 'openai' (GPT controller).",
+    )
+    openai_model: str = Field(
+        default="gpt-4o-mini",
+        description="OpenAI model to use when brain='openai'.",
+    )
 
 
 class StepRecord(BaseModel):
@@ -66,6 +174,7 @@ class StepRecord(BaseModel):
 
 class EpisodeResponse(BaseModel):
     episode_id: int
+    brain_used: str
     total_steps: int
     total_reward: float
     clamp_count: int
@@ -90,7 +199,6 @@ def _next_episode_id() -> int:
 
 
 def _parse_trajectory_from_jsonl(path: str) -> list[dict[str, Any]]:
-    """Read a JSONL file and extract per-step trajectory fields."""
     records: list[dict[str, Any]] = []
     with open(path, encoding="utf-8") as fh:
         for line in fh:
@@ -103,7 +211,11 @@ def _parse_trajectory_from_jsonl(path: str) -> list[dict[str, Any]]:
             joint_velocities = obs.get("joint_velocities", [0.0])
             joint_torques = obs.get("joint_torques", [0.0])
             vital_signs = obs.get("vital_signs", {})
-            viability = vital_signs.get("viability", 1.0) if isinstance(vital_signs, dict) else 1.0
+            viability = (
+                vital_signs.get("viability", 1.0)
+                if isinstance(vital_signs, dict)
+                else 1.0
+            )
             records.append(
                 {
                     "t": rec["t"],
@@ -117,8 +229,17 @@ def _parse_trajectory_from_jsonl(path: str) -> list[dict[str, Any]]:
     return records
 
 
-def _run_episode(req: EpisodeRequest) -> tuple[EpisodeSummary, list[dict[str, Any]]]:
-    """Build the simulation objects, run one episode, return summary + trajectory."""
+def _build_brain(req: EpisodeRequest, body_config: BodyConfig):
+    if req.brain == "openai":
+        return LLMBrain(model=req.openai_model)
+    # Default: dummy random policy
+    return DummyBrain.from_body_config(
+        body_config,
+        rng=np.random.default_rng(req.seed) if req.seed is not None else None,
+    )
+
+
+def _run_episode(req: EpisodeRequest) -> tuple[EpisodeSummary, list[dict[str, Any]], str]:
     episode_id = _next_episode_id()
 
     joint = Joint(
@@ -142,14 +263,12 @@ def _run_episode(req: EpisodeRequest) -> tuple[EpisodeSummary, list[dict[str, An
     )
 
     scenario = Balance1DOF(body_config=body_config, sim_config=sim_config)
-    brain = DummyBrain.from_body_config(
-        body_config,
-        rng=np.random.default_rng(req.seed) if req.seed is not None else None,
-    )
+    brain = _build_brain(req, body_config)
+    brain_label = req.brain if req.brain == "openai" else "dummy"
+
     profiler = LoopProfiler()
     traj_store = TrajectoryStore()
 
-    # Write to a temp file, read back, then delete.
     tmp = tempfile.NamedTemporaryFile(
         mode="w", suffix=".jsonl", delete=False, encoding="utf-8"
     )
@@ -176,7 +295,7 @@ def _run_episode(req: EpisodeRequest) -> tuple[EpisodeSummary, list[dict[str, An
         except OSError:
             pass
 
-    return summary, trajectory
+    return summary, trajectory, brain_label
 
 
 # ---------------------------------------------------------------------------
@@ -186,25 +305,35 @@ def _run_episode(req: EpisodeRequest) -> tuple[EpisodeSummary, list[dict[str, An
 _HEALTH = {"status": "ok", "project": "robotica", "version": "0.1.0"}
 
 
-@app.get("/")
+@app.get("/", tags=["health"])
 def root() -> dict:
     return _HEALTH
 
 
-@app.get("/health")
+@app.get("/health", tags=["health"])
 def health() -> dict:
     return _HEALTH
 
 
-@app.post("/episode", response_model=EpisodeResponse)
+@app.post("/episode", response_model=EpisodeResponse, tags=["simulation"])
 def post_episode(req: EpisodeRequest) -> EpisodeResponse:
-    summary, trajectory = _run_episode(req)
+    """Run one simulation episode.
 
-    # Store for later retrieval.
+    - **brain=dummy** — random torque policy (fast, deterministic with seed)
+    - **brain=openai** — GPT controls the pendulum step by step (requires OPENAI_API_KEY)
+    """
+    try:
+        summary, trajectory, brain_label = _run_episode(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
     app.state.episodes[summary.episode_id] = trajectory
 
     return EpisodeResponse(
         episode_id=summary.episode_id,
+        brain_used=brain_label,
         total_steps=summary.total_steps,
         total_reward=summary.total_reward,
         clamp_count=summary.clamp_count,
@@ -215,8 +344,9 @@ def post_episode(req: EpisodeRequest) -> EpisodeResponse:
     )
 
 
-@app.get("/episode/{episode_id}/trajectory", response_model=list[StepRecord])
+@app.get("/episode/{episode_id}/trajectory", response_model=list[StepRecord], tags=["simulation"])
 def get_trajectory(episode_id: int) -> list[StepRecord]:
+    """Retrieve the trajectory of a previously run episode."""
     episodes: dict[int, list[dict]] = app.state.episodes
     if episode_id not in episodes:
         raise HTTPException(status_code=404, detail=f"Episode {episode_id} not found")
