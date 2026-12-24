@@ -1,0 +1,7 @@
+{
+  "task_id": "task-robotica-body",
+  "task_description": "Implement the full simulated decoupled body skeleton for AI integration: package scaffolding, body layer (morphology, sensors/actuators, homeostasis), world layer (physics, scenarios, perturbations), brain_interface layer, telemetry layer, sim_loop orchestrator, validation experiment, and full test suite.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004", "FEAT-005", "FEAT-006", "FEAT-007"],
+  "blocked_reason": null
+}

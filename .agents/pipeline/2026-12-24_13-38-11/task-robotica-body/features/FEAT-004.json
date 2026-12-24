@@ -1,0 +1,23 @@
+{
+  "id": "FEAT-004",
+  "type": "feat",
+  "description": "Brain interface layer: brain_interface/brain_adapter.py (BrainAdapter ABC), brain_interface/dummy_brain.py (DummyBrain), and brain_interface/external_stub.py (ExternalBrainStub). Independent of FEAT-003; only depends on FEAT-002 (body/ types). Can be implemented in parallel with FEAT-003 conceptually, but executed sequentially after FEAT-003.",
+  "status": "pending",
+  "steps": [
+    "Create brain_interface/brain_adapter.py with BrainAdapter(ABC): abstract methods perceive(self, obs:Observation, symbolic_context:dict[str,Any]|None=None)->None, decide(self)->Action, learn_step(self, obs:Observation, action:Action, reward:float, next_obs:Observation, done:bool)->None. Imports only from body.sensors_actuators.observation and stdlib.",
+    "Create brain_interface/dummy_brain.py with DummyBrain(BrainAdapter): __init__(self, torque_limits:list[tuple[float,float]], rng:np.random.Generator|None=None) — if rng is None, creates np.random.default_rng() and writes warning to sys.stderr. perceive stores last_obs. decide samples rng.uniform(min,max) for each joint from torque_limits and returns Action(joint_torques=[...]). learn_step appends (obs,action,reward) to self._history (no computation). Internal history: self._history:list[tuple[Observation,Action,float]]=[].",
+    "Create brain_interface/external_stub.py with ExternalBrainStub(BrainAdapter): all three methods raise NotImplementedError with docstrings explaining: perceive — store obs and symbolic_context, update internal state, thread-safety warning; decide — run inference, return Action sized to DOF, must complete within brain_timeout_ms, thread-safety warning; learn_step — add to replay buffer, trigger gradient update if applicable."
+  ],
+  "acceptance_criteria": [
+    "DummyBrain.decide() returns an Action with len(joint_torques)==len(torque_limits) and all values within the specified limits.",
+    "DummyBrain.learn_step() appends to history without raising.",
+    "ExternalBrainStub.perceive(), decide(), and learn_step() all raise NotImplementedError.",
+    "BrainAdapter is abstract — instantiating it directly raises TypeError."
+  ],
+  "verification": [
+    "python -c \"from brain_interface.dummy_brain import DummyBrain; import numpy as np; b=DummyBrain([(-5.0,5.0)],rng=np.random.default_rng(0)); a=b.decide(); assert len(a.joint_torques)==1; print('brain_interface OK')\" — must print OK.",
+    "After FEAT-007 tests exist: python -m pytest tests/test_brain_interface.py -v — all pass."
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

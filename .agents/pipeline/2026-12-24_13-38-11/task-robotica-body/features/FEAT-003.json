@@ -1,0 +1,30 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "World layer implementation: world/physics.py (pure step_physics function), world/perturbations.py (Perturbations class), world/scenarios/base_scenario.py (BaseScenario ABC + SimConfig re-export), and world/scenarios/balance_1dof.py (Balance1DOF scenario). Depends on FEAT-002 (body/ types must exist).",
+  "status": "pending",
+  "steps": [
+    "Create world/physics.py with pure function step_physics(state:np.ndarray, torque:float, dt:float, gravity:float, length:float, mass:float, friction:float)->np.ndarray. Implements semi-implicit (symplectic) Euler: alpha=(gravity/length)*sin(state[0])+(torque-friction*state[1])/(mass*length**2); omega_new=state[1]+alpha*dt; theta_new=state[0]+omega_new*dt; returns np.array([theta_new, omega_new]). Never mutates state. No validation (hot-path pure function; caller validates length>0 and mass>0).",
+    "Create world/perturbations.py with Perturbations class: __init__(self, mode:Literal['periodic','stochastic']='stochastic', impulse_magnitude:float=1.0, period:int=50, probability:float=0.05). sample(self, rng:np.random.Generator)->float: in 'periodic' mode returns impulse_magnitude every self._step_count%period==0 steps and increments _step_count; in 'stochastic' mode returns rng.choice([0.0, impulse_magnitude], p=[1-probability, probability]). reset(self)->None: resets self._step_count=0. rng is passed in (not stored).",
+    "Create world/scenarios/base_scenario.py with BaseScenario ABC: abstract property n_joints()->int, abstract methods reset(seed:int|None=None)->Observation and step(action:Action)->tuple[Observation,float,bool,dict], and concrete no-op render()->None. Import SimConfig from body.sim_config and re-export it.",
+    "Create world/scenarios/balance_1dof.py with Balance1DOF(BaseScenario). Constructor: accepts body_config:BodyConfig, sim_config:SimConfig, perturbations:Perturbations|None=None. Stores them, extracts joint=body_config.joints[0], creates Actuator(joint) and Regulator(sim_config.safe_stop_viability). Derives _mass=body_config.total_mass, _length=body_config.center_of_mass[0]*2, _friction=joint.friction. Validates _mass>0 and _length>0 at construction (raises ValueError). Sets _sensor=None, _state=np.zeros(2), _t=0, _vitals=VitalSigns(energy=1.0,temperature=0.0,mechanical_stress=0.0,integrity=1.0,viability=1.0). n_joints property: return len(self._body_config.joints).",
+    "Implement Balance1DOF.reset(seed:int|None=None)->Observation: (1) effective_seed = seed if seed is not None else self._sim_config.seed; (2) self._rng = np.random.default_rng(effective_seed); (3) recreate self._sensor = Sensor(self._joint, 'position', self._sim_config.noise_std, rng=self._rng); (4) self._joint.position = float(self._rng.uniform(-0.1, 0.1)); velocity=0.0; torque=0.0; (5) self._state = np.array([self._joint.position, self._joint.velocity]); (6) reset _vitals to initial values; (7) self._t=0; (8) if self._perturbations: self._perturbations.reset(); (9) return self._make_observation(timestamp=0.0, vitals=self._vitals).",
+    "Implement Balance1DOF.step(action:Action)->tuple[Observation,float,bool,dict]: (1) applied_torque, was_clamped = self._actuator.apply(action.joint_torques[0]); (2) if self._joint.locked: new_state=self._state.copy() else: perturbation=(self._perturbations.sample(self._rng) if self._perturbations else 0.0), new_state=step_physics(self._state, applied_torque+perturbation, dt, gravity, length, mass, friction); (3) self._state=new_state; self._joint.position=float(new_state[0]); self._joint.velocity=float(new_state[1]); (4) self._joint.clamp_position(); self._state[0]=self._joint.position; (5) contact_forces=[abs(applied_torque)*0.1]; (6) self._vitals,safe_stop=self._regulator.update(self._vitals,[applied_torque],contact_forces,dt); (7) obs=self._make_observation(timestamp=self._t*dt, vitals=self._vitals); self._t+=1; (8) reward=-(abs(new_state[0])+0.1*abs(new_state[1])+0.01*abs(applied_torque)); (9) done=abs(new_state[0])>math.pi/2 or safe_stop; (10) return obs,reward,done,{'clamped':was_clamped,'safe_stop':safe_stop}.",
+    "Implement Balance1DOF._make_observation(timestamp:float, vitals:VitalSigns)->Observation: theta=self._joint.position; reads sensor for position (with noise); reads velocity and torque directly (no noise); proprioception={'sin_theta':math.sin(theta),'cos_theta':math.cos(theta)}; builds and returns Observation with all fields."
+  ],
+  "acceptance_criteria": [
+    "step_physics is a pure function: calling it twice with the same inputs returns identical arrays.",
+    "Balance1DOF.reset() resets joint to random position in [-0.1, 0.1] when seeded.",
+    "Balance1DOF.step() does not move a locked joint (position and velocity remain at reset values).",
+    "Balance1DOF.step() re-syncs self._state[0] after clamp_position() so physics and observation stay consistent.",
+    "Perturbations.sample() in stochastic mode returns either 0.0 or impulse_magnitude.",
+    "Balance1DOF constructor raises ValueError if length derived from center_of_mass is <= 0."
+  ],
+  "verification": [
+    "python -c \"from world.physics import step_physics; import numpy as np; s=np.array([0.1,0.0]); r=step_physics(s,0.0,0.02,-9.81,1.0,1.0,0.1); print('physics OK', r)\" — must print without error.",
+    "python -c \"from world.scenarios.balance_1dof import Balance1DOF; from body.morphology.joint import Joint; from body.morphology.body_config import BodyConfig; from body.sim_config import SimConfig; import math; j=Joint(name='p',position=0.0,velocity=0.0,torque=0.0,limits=(-math.pi,math.pi),torque_max=5.0,friction=0.1,inertia=0.1); b=BodyConfig(joints=[j],total_mass=1.0,center_of_mass=[0.5]); s=SimConfig(seed=42); sc=Balance1DOF(b,s); sc.reset(seed=42); print('scenario OK')\" — must print OK.",
+    "After FEAT-007 tests exist: python -m pytest tests/test_morphology.py -v -k test_locked_joint_through_scenario_step — must pass."
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

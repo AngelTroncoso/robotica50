@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-005",
+  "type": "feat",
+  "description": "Telemetry layer: telemetry/episode_logger.py (EpisodeLogger), telemetry/loop_profiler.py (LoopProfiler), telemetry/trajectory_store.py (TrajectoryStore). Independent of FEAT-003 and FEAT-004; depends only on FEAT-002 (body/ types). Can be implemented after FEAT-002 in any order relative to FEAT-003/FEAT-004.",
+  "status": "pending",
+  "steps": [
+    "Create telemetry/episode_logger.py with EpisodeLogger: __init__(self, path:str|Path) — creates parent directory (Path.mkdir(parents=True,exist_ok=True)), opens file in write mode ('w'). log(self, episode_id:int, t:int, dt:float, obs:Observation, action:Action, reward:float, homeostasis:VitalSigns, latency_ms:float, clamped:bool, safe_stop:bool, watchdog_triggered:bool)->None: assembles record dict with keys episode_id, t, dt, obs (obs.model_dump()), action (action.model_dump()), reward, homeostasis (homeostasis.model_dump()), latency_ms, flags={'clamped':clamped,'safe_stop':safe_stop,'watchdog_triggered':watchdog_triggered}; writes json.dumps(record)+'\\n'. close(self)->None: flushes and closes file handle. Implements __enter__/__exit__ context manager. IOError on write propagates to caller.",
+    "Create telemetry/loop_profiler.py with LoopProfiler: class constant PHASES=('perceive','decide','step','learn','log'). __init__ creates dict[str,list[float]] for durations. start(self,phase:str)->None: records time.monotonic() for phase; raises ValueError if phase not in PHASES. end(self,phase:str)->None: computes (time.monotonic()-start)*1000 ms and appends to durations[phase]; raises ValueError if phase not in PHASES. last_total_ms(self)->float: sum of last duration from each phase that has at least one sample. summary(self)->dict[str,dict[str,float]]: for each phase with >=1 sample returns {'mean':float,'std':float} computed with np.mean/np.std. reset(self)->None: clears all duration lists.",
+    "Create telemetry/trajectory_store.py with TrajectoryStore: __init__ initialises self._trajectory:list[np.ndarray]=[]. add(self,obs:Observation)->None: appends np.array(obs.joint_positions+obs.joint_velocities+obs.joint_torques+obs.contact_forces). novelty(self)->list[float]: returns [np.linalg.norm(trajectory[i+1]-trajectory[i]) for i in range(len(self._trajectory)-1)] (empty list if fewer than 2 observations). reset(self)->None: self._trajectory=[]."
+  ],
+  "acceptance_criteria": [
+    "EpisodeLogger writes valid JSONL: each line is a parseable JSON object with keys episode_id, t, dt, obs, action, reward, homeostasis, latency_ms, flags.",
+    "EpisodeLogger in write mode overwrites the file on each run, not appends.",
+    "LoopProfiler.last_total_ms() returns a sum of the five most recent phase durations.",
+    "LoopProfiler.summary() returns mean and std per phase.",
+    "LoopProfiler.reset() clears all accumulated data.",
+    "TrajectoryStore.novelty() returns a list of length N-1 for N observations.",
+    "TrajectoryStore.reset() clears the trajectory."
+  ],
+  "verification": [
+    "python -c \"import tempfile, os, json; from telemetry.episode_logger import EpisodeLogger; from body.sensors_actuators.observation import Observation, VitalSigns, Action; obs=Observation(timestamp=0.0,joint_positions=[0.0],joint_velocities=[0.0],joint_torques=[0.0],contact_forces=[0.0],proprioception={},vital_signs=VitalSigns(energy=1.0,temperature=0.0,mechanical_stress=0.0,integrity=1.0,viability=1.0)); a=Action(joint_torques=[1.0]); v=obs.vital_signs; p=tempfile.mktemp(suffix='.jsonl'); e=EpisodeLogger(p); e.log(0,0,0.02,obs,a,0.0,v,1.0,False,False,False); e.close(); lines=open(p).readlines(); assert len(lines)==1; r=json.loads(lines[0]); assert 'flags' in r; print('telemetry OK')\" — must print OK.",
+    "python -c \"from telemetry.loop_profiler import LoopProfiler; p=LoopProfiler(); p.start('perceive'); p.end('perceive'); p.start('decide'); p.end('decide'); p.start('step'); p.end('step'); p.start('learn'); p.end('learn'); p.start('log'); p.end('log'); s=p.summary(); assert 'perceive' in s; print('profiler OK', p.last_total_ms())\" — must print OK."
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

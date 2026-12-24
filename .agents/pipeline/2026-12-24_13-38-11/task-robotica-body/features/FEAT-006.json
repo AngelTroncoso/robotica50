@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-006",
+  "type": "feat",
+  "description": "SimLoop orchestrator and EpisodeSummary: world/sim_loop.py. Integrates all prior layers. Depends on FEAT-002 (body), FEAT-003 (world scenarios), FEAT-004 (brain_interface), and FEAT-005 (telemetry). This is the only module permitted to import from all subsystems simultaneously.",
+  "status": "pending",
+  "steps": [
+    "Create world/sim_loop.py. Add module-level dataclass EpisodeSummary with fields: episode_id:int, total_steps:int, total_reward:float, clamp_count:int, safe_stop_triggered:bool, mean_latency_ms:float, watchdog_count:int.",
+    "Add module-level helper function _timed_decide(brain:BrainAdapter, timeout_ms:float, n_joints:int)->tuple[Action,bool]: creates result:list[Action]=[], defines _target()->None that appends brain.decide() to result, creates threading.Thread(target=_target,daemon=True), starts it, joins with timeout=timeout_ms/1000. If thread.is_alive() returns (Action(joint_torques=[0.0]*n_joints), True). Otherwise returns (result[0], False). Docstring must include the thread-safety warning about concurrent perceive/decide access.",
+    "Add SimLoop class: __init__(self, scenario:BaseScenario, brain:BrainAdapter, sim_config:SimConfig, logger:EpisodeLogger, profiler:LoopProfiler, trajectory_store:TrajectoryStore, max_steps:int=500). All six non-default parameters are required (no None defaults). Stores all as instance attributes.",
+    "Implement SimLoop.run_episode(self, episode_id:int=0)->EpisodeSummary: (1) self._profiler.reset(); self._trajectory_store.reset(); (2) obs=self._scenario.reset(seed=self._sim_config.seed); (3) initialize total_reward=0.0, clamp_count=0, safe_stop_triggered=False, watchdog_count=0; (4) for t in range(self._max_steps): step_start=time.monotonic(); profile+call brain.perceive(obs, obs.symbolic_context); profile+call _timed_decide; profile+call scenario.step(action); profile+call brain.learn_step; profile+log: compute latency_ms=profiler.last_total_ms(), call logger.log(...), trajectory_store.add(next_obs); accumulate counters; rate-limit: sleep max(0, dt - elapsed); obs=next_obs; break if done; (5) phase_summary=profiler.summary(); mean_latency=sum(v.get('mean',0.0) for v in phase_summary.values()); (6) return EpisodeSummary(episode_id, t+1, total_reward, clamp_count, safe_stop_triggered, mean_latency, watchdog_count).",
+    "Add all required imports at top of world/sim_loop.py: threading, time, math, dataclasses.dataclass, body.sim_config.SimConfig, body.sensors_actuators.observation.Observation/Action, brain_interface.brain_adapter.BrainAdapter, telemetry.episode_logger.EpisodeLogger, telemetry.loop_profiler.LoopProfiler, telemetry.trajectory_store.TrajectoryStore, world.scenarios.base_scenario.BaseScenario."
+  ],
+  "acceptance_criteria": [
+    "SimLoop.run_episode() completes without error for a DummyBrain + Balance1DOF combination with max_steps=10.",
+    "EpisodeSummary.total_steps == actual number of steps executed (not max_steps when done=True early).",
+    "Watchdog triggers when brain.decide() exceeds brain_timeout_ms and returns safe zero-torque action.",
+    "LoopProfiler and TrajectoryStore are reset at the start of each episode (not accumulating across episodes).",
+    "mean_latency_ms in EpisodeSummary equals the sum of per-phase means from profiler.summary()."
+  ],
+  "verification": [
+    "python -c \"import numpy as np, math, tempfile; from body.morphology.joint import Joint; from body.morphology.body_config import BodyConfig; from body.sim_config import SimConfig; from world.scenarios.balance_1dof import Balance1DOF; from brain_interface.dummy_brain import DummyBrain; from telemetry.episode_logger import EpisodeLogger; from telemetry.loop_profiler import LoopProfiler; from telemetry.trajectory_store import TrajectoryStore; from world.sim_loop import SimLoop; j=Joint(name='p',position=0.0,velocity=0.0,torque=0.0,limits=(-math.pi,math.pi),torque_max=5.0,friction=0.1,inertia=0.1); b=BodyConfig(joints=[j],total_mass=1.0,center_of_mass=[0.5]); sc=SimConfig(seed=42,dt=0.02); p=tempfile.mktemp(suffix='.jsonl'); brain=DummyBrain([(-5.0,5.0)],rng=np.random.default_rng(42)); with EpisodeLogger(p) as lg: loop=SimLoop(Balance1DOF(b,sc),brain,sc,lg,LoopProfiler(),TrajectoryStore(),max_steps=10); s=loop.run_episode(0); print('sim_loop OK', s.total_steps)\" — must print OK and total_steps between 1 and 10.",
+    "After FEAT-007 tests exist: python -m pytest tests/test_sim_loop.py -v — all tests pass including test_watchdog_triggers and test_episode_determinism."
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

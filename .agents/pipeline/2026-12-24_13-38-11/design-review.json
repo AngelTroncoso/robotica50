@@ -1,0 +1,53 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "HIGH",
+      "title": "test_locked_joint_through_scenario_step asserts position == approx(0.0) but reset(seed=0) randomises position to ≈ -0.0882",
+      "location": "tests/test_morphology.py — test_locked_joint_through_scenario_step (new test added in Revision 4)",
+      "description": "The test calls scenario.reset(seed=0) and then asserts obs.joint_positions[0] == pytest.approx(0.0) and obs.joint_velocities[0] == pytest.approx(0.0). However, reset() calls self._rng.uniform(-0.1, 0.1) to randomise the initial joint position. With seed=0, np.random.default_rng(0).uniform(-0.1, 0.1) returns approximately -0.0882, not 0.0. For a locked joint, Balance1DOF.step() correctly freezes the state — so the step returns the reset-established position (≈ -0.0882), not 0.0. The test will fail on every run with the value returned by seed=0.",
+      "fix": "Capture the initial observation from reset() and compare step output against it rather than against a hardcoded 0.0:\n\ndef test_locked_joint_through_scenario_step():\n    joint = Joint(name='j', position=0.0, velocity=0.0, torque=0.0,\n                  limits=(-math.pi, math.pi), torque_max=5.0,\n                  friction=0.1, inertia=0.1, locked=True)\n    body = BodyConfig(joints=[joint], total_mass=1.0, center_of_mass=[0.5])\n    cfg = SimConfig(seed=0, dt=0.02)\n    scenario = Balance1DOF(body, cfg)\n    initial_obs = scenario.reset(seed=0)\n    obs, _, _, _ = scenario.step(Action(joint_torques=[10.0]))\n    assert obs.joint_positions[0] == pytest.approx(initial_obs.joint_positions[0])\n    assert obs.joint_velocities[0] == pytest.approx(initial_obs.joint_velocities[0])"
+    },
+    {
+      "id": 2,
+      "severity": "MEDIUM",
+      "title": "DummyBrain.torque_limits has no invariant tying it to BodyConfig.joints[i].torque_max",
+      "location": "brain_interface/dummy_brain.py — __init__; experiments/validate_balance.py steps 3–5; tests/test_sim_loop.py — test_episode_determinism",
+      "description": "DummyBrain accepts torque_limits from the caller without any link to BodyConfig. If a caller passes limits that exceed joint.torque_max, the brain produces actions that the actuator clamps on every step, making clamping telemetry misleading. FR-5.2 says DummyBrain samples 'within [-torque_max, +torque_max] for each joint' but the design provides no mechanism to enforce this. The test_episode_determinism test also constructs DummyBrain with torque_limits=[(-5.0, 5.0)] without verifying this matches the scenario's joint torque_max.",
+      "fix": "Add a factory classmethod to DummyBrain:\n\n@classmethod\ndef from_body_config(cls, body_config: BodyConfig, rng=None) -> 'DummyBrain':\n    limits = [(-j.torque_max, j.torque_max) for j in body_config.joints]\n    return cls(torque_limits=limits, rng=rng)\n\nUse this in validate_balance.py instead of hardcoding the limits. Alternatively, add an assertion in __init__ that len(torque_limits) > 0 and document that the caller is responsible for matching limits to the body config, with an explicit note in the docstring."
+    },
+    {
+      "id": 3,
+      "severity": "MEDIUM",
+      "title": "integrity update has no dt factor — loss rate depends on step count, not elapsed time",
+      "location": "body/homeostasis/regulator.py — Regulator.update() update equations table",
+      "description": "All four homeostatic fields receive a dt factor in their update equations except integrity: 'integrity - α_i * max(contact_forces, default=0)'. This means integrity depletes α_i * max(contact_forces) per step regardless of dt. Halving dt (doubling the step rate) doubles integrity loss per second; doubling dt halves it. The system is not time-invariant. The design justifies this as 'impacts are instantaneous', but contact_forces for the 1-DOF pendulum is a continuous proxy computed every step as abs(applied_torque) * 0.1 — not a discrete collision event. FR-3.5 does not state impacts are instantaneous or prohibit a dt factor.",
+      "fix": "Either (a) multiply by dt for time-invariance: 'integrity - α_i * max(contact_forces, default=0) * dt' (adjust α_i to maintain the same depletion rate at the reference dt=0.02), or (b) if truly impulsive semantics are intended, define a separate boolean collision flag and pass it distinctly from the continuous contact_forces list, with a clear contract change in Regulator.update."
+    },
+    {
+      "id": 4,
+      "severity": "MEDIUM",
+      "title": "EpisodeLogger flush behaviour on abnormal termination is unspecified",
+      "location": "telemetry/episode_logger.py — log(), close(); design description of EpisodeLogger",
+      "description": "The design does not specify whether log() calls flush() after each write. No per-record flush is shown or mentioned. If the process is killed mid-episode, the JSONL file may contain a partial last line that breaks JSON parsing. The implementer has no basis for deciding whether to add a flush() call. For the validation experiment scope this is low risk, but the silence creates a hidden decision.",
+      "fix": "Add one explicit sentence to the EpisodeLogger description: 'Per-record flush() is not called; the file is flushed and closed only by close() / __exit__(). For the validation experiment, losing unflushed data on abnormal termination is acceptable. If crash-safe logging is needed in future, add self._fh.flush() after each write() call.'"
+    },
+    {
+      "id": 5,
+      "severity": "NIT",
+      "title": "Perturbations.sample() accepts rng in periodic mode but ignores it — misleading signature",
+      "location": "world/perturbations.py — Perturbations.sample()",
+      "description": "In periodic mode, sample() tracks self._step_count and ignores the rng argument entirely. In stochastic mode rng is consumed. The uniform signature accepts rng in both modes, so callers may incorrectly believe that the periodic output depends on the rng passed. This can lead to confusion when debugging determinism.",
+      "fix": "Add to the sample() docstring: 'In periodic mode the rng argument is ignored; output is fully determined by self._step_count. In stochastic mode rng is consumed for each draw.'"
+    },
+    {
+      "id": 6,
+      "severity": "NIT",
+      "title": "Balance1DOF.__init__ accesses center_of_mass[0] without validating list length",
+      "location": "world/scenarios/balance_1dof.py — constructor, self._length = body_config.center_of_mass[0] * 2",
+      "description": "If a caller passes BodyConfig(center_of_mass=[], ...), the constructor raises IndexError with no descriptive message. BodyConfig has no validator on center_of_mass length. The length <= 0 guard comes after the index access, so it cannot catch this case.",
+      "fix": "Add a guard before the index access:\n\nif len(body_config.center_of_mass) < 1:\n    raise ValueError(\n        'center_of_mass must have at least one element; '\n        f'got {body_config.center_of_mass!r}'\n    )\nself._length = body_config.center_of_mass[0] * 2\n\nAlternatively, add a @field_validator('center_of_mass') to BodyConfig that enforces len(v) >= 1."
+    }
+  ]
+}

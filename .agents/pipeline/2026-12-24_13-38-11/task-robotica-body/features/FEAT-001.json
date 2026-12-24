@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-001",
+  "type": "chore",
+  "description": "Project scaffolding: pyproject.toml, all __init__.py files for every package, specs/ documentation, and README.md. This FEAT has no runtime dependencies and must be done first because every subsequent FEAT assumes the package is pip-installable.",
+  "status": "completed",
+  "steps": [
+    "Create pyproject.toml at worktree root c:\\Users\\angel\\OneDrive\\Escritorio\\robotica with the exact content specified in 02-design.md: build-system setuptools>=68+wheel, project name=robotica version=0.1.0 requires-python>=3.11 dependencies=[pydantic>=2.0, numpy>=1.24], optional-dependencies.dev=[pytest>=7.0, pytest-cov], tool.setuptools.packages.find where=['.'] include=['body*','world*','brain_interface*','telemetry*'].",
+    "Create all package __init__.py files (empty unless noted): body/__init__.py (export SimConfig from body.sim_config), body/morphology/__init__.py, body/sensors_actuators/__init__.py, body/homeostasis/__init__.py, world/__init__.py, world/scenarios/__init__.py, brain_interface/__init__.py, telemetry/__init__.py, experiments/ directory (no __init__.py needed), tests/ directory (no __init__.py needed).",
+    "Create specs/architecture.md describing the five-layer DAG (body, world, brain_interface, telemetry, sim_loop), import boundary rules, and design principles (embodiment, enaction, symbolic bridge, curiosity) sourced from 02-design.md.",
+    "Create specs/interfaces.md listing all approved interface contracts with types and invariants; must include the timestamp convention note: reset() returns timestamp=0.0, step() first call also returns timestamp=0.0 (use JSONL 't' field for unique indexing).",
+    "Create specs/tasks.md with the ordered implementation plan: morphology → sensors → homeostasis → physics → scenario → sim_loop → brain_interface → telemetry → experiment → tests.",
+    "Create README.md with: 1-paragraph project description, quick-start (pip install -e \".[dev]\", then python experiments/validate_balance.py), how-to-plug-in-AI section (subclass ExternalBrainStub, implement 3 methods, pass to SimLoop), test-run command (python -m pytest tests/ -v), dependency and Python version note."
+  ],
+  "acceptance_criteria": [
+    "Running `pip install -e \".[dev]\"` from c:\\Users\\angel\\OneDrive\\Escritorio\\robotica exits with code 0 and prints no errors.",
+    "All package directories exist with __init__.py files: body/, body/morphology/, body/sensors_actuators/, body/homeostasis/, world/, world/scenarios/, brain_interface/, telemetry/.",
+    "specs/architecture.md, specs/interfaces.md, specs/tasks.md, and README.md all exist and are non-empty.",
+    "Python can execute `import body; import world; import brain_interface; import telemetry` without ImportError (empty packages resolve cleanly after editable install)."
+  ],
+  "verification": [
+    "cd c:\\Users\\angel\\OneDrive\\Escritorio\\robotica && pip install -e \".[dev]\" — must exit 0.",
+    "python -c \"import body; import world; import brain_interface; import telemetry; print('OK')\" — must print OK."
+  ],
+  "blocked_reason": null,
+  "findings": "body/sim_config.py was created alongside the __init__.py files because body/__init__.py re-exports SimConfig from body.sim_config — without that file the editable install would have passed but `import body` would have raised ImportError. All other packages (world, brain_interface, telemetry) are bare __init__.py with no imports, so they need no additional stubs at this stage. Python version in environment is 3.12.x (satisfies >=3.11). Both verification commands passed: `pip install -e .[dev]` exit 0, import check printed OK."
+}

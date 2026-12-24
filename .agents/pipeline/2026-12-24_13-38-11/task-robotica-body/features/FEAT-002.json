@@ -1,0 +1,32 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Body layer implementation: all modules under body/ — SimConfig, Joint, BodyConfig, constraint functions, Sensor, Actuator, Observation/VitalSigns/Action types, Regulator, and VitalSigns re-export. Depends on FEAT-001 (editable install must be in place).",
+  "status": "pending",
+  "steps": [
+    "Create body/sim_config.py with SimConfig(BaseModel): dt:float=0.02, gravity:float=-9.81, seed:int|None=None, brain_timeout_ms:float=50.0, noise_std:float=0.01, safe_stop_viability:float=0.2. Update body/__init__.py to export SimConfig.",
+    "Create body/morphology/joint.py with Joint as a mutable dataclass (not frozen): fields name:str, position:float, velocity:float, torque:float, limits:tuple[float,float], torque_max:float, friction:float, inertia:float, locked:bool=False. __post_init__ asserts limits[0]<=limits[1], torque_max>0, inertia>0 (raises ValueError). clamp_position(self)->None: returns immediately if locked, else sets self.position=max(limits[0],min(limits[1],self.position)). apply_friction(self,dt:float)->None: returns immediately if locked, else self.velocity -= self.friction*self.velocity*dt (docstring: must NOT be called after step_physics for same joint).",
+    "Create body/morphology/body_config.py with BodyConfig(BaseModel, model_config=ConfigDict(arbitrary_types_allowed=True)): joints:list[Joint], total_mass:float, center_of_mass:list[float]. field_validator 'joints' (joints_non_empty: len>0 else ValueError). field_validator 'total_mass' (must be >0 else ValueError).",
+    "Create body/morphology/constraints.py with three pure functions: lock_joint(config:BodyConfig, name:str)->BodyConfig (returns new BodyConfig with named joint locked=True; raises ValueError if name not found), unlock_joint(config:BodyConfig, name:str)->BodyConfig (same but locked=False), set_gravity(sim_config:SimConfig, gravity:float)->SimConfig (returns sim_config.model_copy(update={'gravity':gravity})). Import SimConfig from body.sim_config (not from world/).",
+    "Create body/sensors_actuators/observation.py with three Pydantic v2 models: VitalSigns (energy,temperature,mechanical_stress,integrity,viability — all float with ge=0,le=1 validators), Observation (timestamp:float, joint_positions:list[float], joint_velocities:list[float], joint_torques:list[float], contact_forces:list[float], proprioception:dict[str,float], vital_signs:VitalSigns, symbolic_context:dict[str,Any]={}), Action (joint_torques:list[float]=Field(min_length=1), mode:Literal['torque','position','velocity']='torque').",
+    "Create body/sensors_actuators/sensor.py with Sensor class: __init__(self, joint:Joint, attribute:str, noise_std:float=0.0, rng:np.random.Generator|None=None) — validates attribute in {'position','velocity','torque'} (ValueError if not), noise_std<0 raises ValueError, if rng is None and noise_std>0 creates np.random.default_rng() and writes warning to sys.stderr. read()->float: getattr(joint, attribute) + rng.normal(0, noise_std) if noise_std>0 else just getattr.",
+    "Create body/sensors_actuators/actuator.py with Actuator class: __init__(self, joint:Joint). apply(self, desired_torque:float)->tuple[float,bool]: if joint.locked returns (0.0, False); else clamps to [-joint.torque_max, +joint.torque_max], sets joint.torque=clamped, returns (clamped, abs(desired_torque)>joint.torque_max). was_clamped reflects torque-limit clamping only (not locking).",
+    "Create body/homeostasis/vital_signs.py that re-exports VitalSigns from body.sensors_actuators.observation.",
+    "Create body/homeostasis/regulator.py with module-level constants (alpha_e=0.01, alpha_t=0.005, beta_t=0.02, alpha_s=0.1, beta_s=0.05, alpha_i=0.001) and Regulator class: __init__(self, safe_stop_threshold:float=0.2). update(self, vitals:VitalSigns, joint_torques:list[float], contact_forces:list[float], dt:float)->tuple[VitalSigns,bool]: apply the five update equations from 02-design.md (clamp all to [0,1]), compute viability=0.4*energy+0.2*(1-temperature)+0.2*(1-stress)+0.2*integrity, return (new_vitals, viability < safe_stop_threshold). Regulator is stateless — all state lives in VitalSigns."
+  ],
+  "acceptance_criteria": [
+    "Running `python -m pytest tests/test_morphology.py tests/test_homeostasis.py tests/test_sensors_actuators.py -v` passes all tests (these test files are created in FEAT-007, but body/ modules must be importable and correct now).",
+    "Joint.__post_init__ raises ValueError for torque_max=0, inertia=0, limits[0]>limits[1].",
+    "Actuator.apply returns (0.0, False) for a locked joint.",
+    "Regulator.update returns safe_stop=True when viability < safe_stop_threshold.",
+    "Sensor.read returns values with correct noise statistics (mean≈signal, std≈noise_std over many reads).",
+    "Constraint functions return new objects without mutating inputs."
+  ],
+  "verification": [
+    "pip install -e \".[dev]\" from worktree root (FEAT-001 already done).",
+    "python -c \"from body.morphology.joint import Joint; from body.morphology.body_config import BodyConfig; from body.homeostasis.regulator import Regulator; from body.sensors_actuators.observation import Observation, VitalSigns, Action; print('body layer OK')\" — must print OK.",
+    "After FEAT-007 tests exist: python -m pytest tests/test_morphology.py tests/test_homeostasis.py tests/test_sensors_actuators.py -v — all pass."
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

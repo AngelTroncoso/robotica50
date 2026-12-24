@@ -1,0 +1,17 @@
+{
+  "project_type": "Greenfield pure-Python simulation library — no existing source files in worktree",
+  "language": "Python 3.11+",
+  "build_system": "PEP 517 / PEP 660 editable install via setuptools. Workspace root is on sys.path. No src/ directory. Install: `pip install -e \".[dev]\"` from worktree root c:\\Users\\angel\\OneDrive\\Escritorio\\robotica",
+  "test_framework": "pytest >= 7.0 with pytest-cov. Run from worktree root: `python -m pytest tests/ -v`",
+  "build_command": "pip install -e \".[dev]\"",
+  "test_command": "python -m pytest tests/ -v",
+  "verification_instructions": "1. From worktree root c:\\Users\\angel\\OneDrive\\Escritorio\\robotica, run `pip install -e \".[dev]\"`. 2. Run `python -m pytest tests/ -v` — all tests must pass. 3. Run `python experiments/validate_balance.py` — must print per-episode summaries with no errors and produce logs/validate_balance.jsonl.",
+  "snapshot_or_generated_files": "logs/validate_balance.jsonl — produced by `python experiments/validate_balance.py`. Not checked in.",
+  "environment_constraints": "Windows PowerShell. Worktree root is c:\\Users\\angel\\OneDrive\\Escritorio\\robotica (absolute path). Never use relative paths — the shell may not be in the worktree. Python must be 3.11+. All paths in commands must be absolute or run with explicit cwd.",
+  "contribution_requirements": "No AGENTS.md or CONTRIBUTING.md found — repo is brand new. Follow the design's import boundary rules strictly: body/ imports only stdlib+pydantic+numpy; world/ imports only body/+stdlib+numpy; brain_interface/ imports only body/+stdlib; telemetry/ imports only body/+stdlib+numpy; sim_loop.py is the only module that imports from all layers.",
+  "key_patterns": "All design decisions are fully specified in 02-design.md. Use mutable dataclasses for Joint, Pydantic v2 BaseModel for config/observation types, numpy.random.default_rng(seed) for all RNG, threading.Thread(daemon=True) for watchdog, context-manager pattern for EpisodeLogger. Module-level constants for Regulator coefficients. Pure functions for step_physics and constraint helpers. Each test file is standalone pytest; use np.random.default_rng(0) for test RNGs.",
+  "relevant_files": [
+    "c:\\Users\\angel\\OneDrive\\Escritorio\\robotica\\.agents\\pipeline\\2026-12-24_13-38-11\\02-design.md"
+  ],
+  "directory_structure": "robotica/ (worktree root) — body/morphology/, body/sensors_actuators/, body/homeostasis/, world/scenarios/, brain_interface/, telemetry/, experiments/, tests/, specs/ — all to be created from scratch"
+}

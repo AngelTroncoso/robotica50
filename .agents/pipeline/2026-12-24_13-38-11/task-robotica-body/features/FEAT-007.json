@@ -1,0 +1,30 @@
+{
+  "id": "FEAT-007",
+  "type": "test",
+  "description": "Full test suite (tests/) and validation experiment (experiments/validate_balance.py). Depends on all prior FEATs. This FEAT wires everything together and produces the final executable deliverable.",
+  "status": "pending",
+  "steps": [
+    "Create tests/test_morphology.py with these tests: test_clamp_position (Joint position=2.0 clamped to limits=(−1,1) → position==1.0), test_clamp_position_low (position=−2.0 → −1.0 after clamp), test_locked_joint_no_movement (locked Joint, Actuator.apply(10.0) returns (0.0,False) and position unchanged), test_locked_joint_through_scenario_step (full Balance1DOF with locked joint, seed=0, step(Action(joint_torques=[10.0])) → obs.joint_positions[0]≈0.0 and obs.joint_velocities[0]≈0.0 using pytest.approx).",
+    "Create tests/test_homeostasis.py with these tests: test_viability_decreases_under_extreme_torques (Regulator.update loop 200 iters with joint_torques=[100.0] → final viability<0.5), test_safe_stop_triggered (same loop until safe_stop_triggered==True, assert it triggers before viability==0.0).",
+    "Create tests/test_sensors_actuators.py with these tests: test_sensor_noise_statistics (Sensor position=1.0 noise_std=0.05 rng=default_rng(0), read() 10000 times → |mean−1.0|<0.01 and |std−0.05|<0.005), test_actuator_clamping (Actuator on Joint torque_max=10.0, apply(200.0) → (10.0,True)), test_actuator_no_clamp (apply(5.0) → (5.0,False)).",
+    "Create tests/test_brain_interface.py with these tests: test_dummy_brain_valid_action (DummyBrain torque_limits=[(-5.0,5.0)] rng=default_rng(0), decide() returns Action with len==1 and abs(torques[0])<=5.0), test_symbolic_context_reaches_perceive (subclass BrainAdapter in test, override perceive to capture symbolic_context, call perceive(obs,{'key':1.0}), assert captured=={'key':1.0}).",
+    "Create tests/test_sim_loop.py with these tests: test_episode_determinism (create two SimLoop instances each with fresh DummyBrain(rng=default_rng(42)) and seed=42, write JSONL to two separate tmp_path files, compare EpisodeSummary total_reward/total_steps/clamp_count for equality, compare JSONL records field-by-field excluding 'latency_ms' using helper _records_equal_ignoring_timing), test_watchdog_triggers (SlowBrain whose decide() sleeps 0.2s, SimLoop with brain_timeout_ms=50, max_steps=1, run_episode(0), parse JSONL from tmp_path, assert flags['watchdog_triggered']==True in first record).",
+    "Create experiments/validate_balance.py as an executable script: (1) build BodyConfig with Joint(name='pendulum', limits=(-math.pi,math.pi), torque_max=5.0, friction=0.1, inertia=0.1, position=0.0, velocity=0.0, torque=0.0, locked=False), total_mass=1.0, center_of_mass=[0.5]; (2) SimConfig(seed=42, noise_std=0.01, dt=0.02, brain_timeout_ms=50.0); (3) rng_brain=np.random.default_rng(42) shared across episodes; (4) Balance1DOF(body_config, sim_config); (5) DummyBrain(torque_limits=[(-5.0,5.0)], rng=rng_brain); (6) open EpisodeLogger('logs/validate_balance.jsonl') as context manager; (7) LoopProfiler(), TrajectoryStore(); (8) SimLoop with max_steps=500; (9) loop episode_id in [0,1,2], collect EpisodeSummary list; (10) print per-episode summary and aggregate summary to stdout.",
+    "Verify all five test files pass and the experiment runs end-to-end, producing logs/validate_balance.jsonl with valid JSONL records."
+  ],
+  "acceptance_criteria": [
+    "python -m pytest tests/ -v exits with code 0 and all tests pass (at minimum: 4 in test_morphology, 2 in test_homeostasis, 3 in test_sensors_actuators, 2 in test_brain_interface, 2 in test_sim_loop = 13 tests total).",
+    "python experiments/validate_balance.py completes without error and prints per-episode summaries for episodes 0, 1, 2.",
+    "logs/validate_balance.jsonl exists after the experiment run, contains at least 3 JSONL lines (one per episode's first step), and each line has keys: episode_id, t, dt, obs, action, reward, homeostasis, latency_ms, flags.",
+    "Running the experiment twice with the same seed produces identical content in logs/validate_balance.jsonl (EpisodeLogger opens in write mode, overwriting previous run).",
+    "test_episode_determinism passes: same seed produces identical total_reward, total_steps, clamp_count across two runs and identical per-record field values (excluding latency_ms).",
+    "test_watchdog_triggers passes: SlowBrain triggers watchdog and the JSONL record flags it."
+  ],
+  "verification": [
+    "python -m pytest tests/ -v — all 13+ tests pass, exit code 0.",
+    "python experiments/validate_balance.py — prints episode summaries without error, produces logs/validate_balance.jsonl.",
+    "python -m pytest tests/ --tb=short 2>&1 | tail -5 — final summary must show 0 failures."
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}
