@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" width="900" height="540" font-family="'Segoe UI', system-ui, sans-serif">
+  <!-- Background -->
+  <rect width="900" height="540" rx="16" fill="#0F1117"/>
+
+  <!-- Title -->
+  <text x="450" y="38" text-anchor="middle" fill="#F8FAFC" font-size="20" font-weight="700">🤖 Robotica — Simulated Decoupled Body for AI</text>
+  <text x="450" y="58" text-anchor="middle" fill="#94A3B8" font-size="12">Embodiment · Enaction · Subsymbolic–Symbolic Bridge · Transferability</text>
+
+  <!-- ── BRAIN BOX ── -->
+  <rect x="230" y="76" width="440" height="80" rx="10" fill="#1E293B" stroke="#6366F1" stroke-width="1.5"/>
+  <text x="450" y="98" text-anchor="middle" fill="#A5B4FC" font-size="11" font-weight="600" letter-spacing="1">BRAIN / AI  (plug-in)</text>
+  <text x="310" y="118" text-anchor="middle" fill="#CBD5E1" font-size="11">perceive(obs)</text>
+  <text x="450" y="118" text-anchor="middle" fill="#CBD5E1" font-size="11">decide()</text>
+  <text x="610" y="118" text-anchor="middle" fill="#CBD5E1" font-size="11">learn_step(...)</text>
+  <text x="310" y="136" text-anchor="middle" fill="#94A3B8" font-size="10">LLM · RL · Hybrid</text>
+  <text x="450" y="136" text-anchor="middle" fill="#94A3B8" font-size="10">→ Action</text>
+  <text x="610" y="136" text-anchor="middle" fill="#94A3B8" font-size="10">(x_t, a_t, r_t)</text>
+
+  <!-- Arrow brain <-> adapter -->
+  <line x1="450" y1="156" x2="450" y2="183" stroke="#6366F1" stroke-width="2" marker-end="url(#arr-purple)"/>
+  <text x="470" y="173" fill="#6366F1" font-size="10" font-weight="600">BrainAdapter</text>
+
+  <!-- ── BODY BOX ── -->
+  <rect x="60" y="186" width="780" height="168" rx="10" fill="#1E293B" stroke="#22C55E" stroke-width="1.5"/>
+  <text x="450" y="206" text-anchor="middle" fill="#86EFAC" font-size="11" font-weight="600" letter-spacing="1">BODY  (physics — no AI inside)</text>
+
+  <!-- Morphology -->
+  <rect x="80" y="216" width="190" height="118" rx="8" fill="#0F172A" stroke="#3B82F6" stroke-width="1"/>
+  <text x="175" y="233" text-anchor="middle" fill="#93C5FD" font-size="10" font-weight="600">Morphology</text>
+  <text x="175" y="250" text-anchor="middle" fill="#CBD5E1" font-size="10">Joint · DOF · limits</text>
+  <text x="175" y="266" text-anchor="middle" fill="#CBD5E1" font-size="10">torque_max · friction</text>
+  <text x="175" y="282" text-anchor="middle" fill="#CBD5E1" font-size="10">inertia · locked</text>
+  <text x="175" y="298" text-anchor="middle" fill="#94A3B8" font-size="9">clamp_position()</text>
+  <text x="175" y="314" text-anchor="middle" fill="#94A3B8" font-size="9">apply_friction()</text>
+
+  <!-- Sensors & Actuators -->
+  <rect x="285" y="216" width="190" height="118" rx="8" fill="#0F172A" stroke="#F59E0B" stroke-width="1"/>
+  <text x="380" y="233" text-anchor="middle" fill="#FCD34D" font-size="10" font-weight="600">Sensors &amp; Actuators</text>
+  <text x="380" y="250" text-anchor="middle" fill="#CBD5E1" font-size="10">Sensor (Gaussian noise)</text>
+  <text x="380" y="266" text-anchor="middle" fill="#CBD5E1" font-size="10">Actuator (clamping)</text>
+  <text x="380" y="282" text-anchor="middle" fill="#CBD5E1" font-size="10">Observation (Pydantic)</text>
+  <text x="380" y="298" text-anchor="middle" fill="#94A3B8" font-size="9">joint_positions/velocities</text>
+  <text x="380" y="314" text-anchor="middle" fill="#94A3B8" font-size="9">contact_forces · proprioception</text>
+
+  <!-- Homeostasis -->
+  <rect x="490" y="216" width="190" height="118" rx="8" fill="#0F172A" stroke="#EC4899" stroke-width="1"/>
+  <text x="585" y="233" text-anchor="middle" fill="#F9A8D4" font-size="10" font-weight="600">Homeostasis</text>
+  <text x="585" y="250" text-anchor="middle" fill="#CBD5E1" font-size="10">energy · temperature</text>
+  <text x="585" y="266" text-anchor="middle" fill="#CBD5E1" font-size="10">mech_stress · integrity</text>
+  <text x="585" y="282" text-anchor="middle" fill="#CBD5E1" font-size="10">viability (composite)</text>
+  <text x="585" y="298" text-anchor="middle" fill="#94A3B8" font-size="9">Regulator.update()</text>
+  <text x="585" y="314" text-anchor="middle" fill="#EC4899" font-size="9">viability &lt; 0.2 → safe-stop</text>
+
+  <!-- SimConfig -->
+  <rect x="695" y="216" width="130" height="118" rx="8" fill="#0F172A" stroke="#94A3B8" stroke-width="1"/>
+  <text x="760" y="233" text-anchor="middle" fill="#CBD5E1" font-size="10" font-weight="600">SimConfig</text>
+  <text x="760" y="250" text-anchor="middle" fill="#94A3B8" font-size="9">dt = 0.02 s</text>
+  <text x="760" y="264" text-anchor="middle" fill="#94A3B8" font-size="9">gravity = -9.81</text>
+  <text x="760" y="278" text-anchor="middle" fill="#94A3B8" font-size="9">seed (det.)</text>
+  <text x="760" y="292" text-anchor="middle" fill="#94A3B8" font-size="9">noise_std</text>
+  <text x="760" y="306" text-anchor="middle" fill="#94A3B8" font-size="9">brain_timeout_ms</text>
+  <text x="760" y="320" text-anchor="middle" fill="#94A3B8" font-size="9">safe_stop_viability</text>
+
+  <!-- Arrow body -> world -->
+  <line x1="450" y1="354" x2="450" y2="381" stroke="#22C55E" stroke-width="2" marker-end="url(#arr-green)"/>
+
+  <!-- ── WORLD BOX ── -->
+  <rect x="60" y="384" width="490" height="100" rx="10" fill="#1E293B" stroke="#F97316" stroke-width="1.5"/>
+  <text x="305" y="404" text-anchor="middle" fill="#FDBA74" font-size="11" font-weight="600" letter-spacing="1">WORLD / SIMULATOR</text>
+  <text x="175" y="424" text-anchor="middle" fill="#CBD5E1" font-size="10">physics.py</text>
+  <text x="175" y="440" text-anchor="middle" fill="#94A3B8" font-size="9">Semi-implicit Euler</text>
+  <text x="175" y="456" text-anchor="middle" fill="#94A3B8" font-size="9">(pure numpy)</text>
+  <text x="305" y="424" text-anchor="middle" fill="#CBD5E1" font-size="10">SimLoop</text>
+  <text x="305" y="440" text-anchor="middle" fill="#94A3B8" font-size="9">watchdog · rate-limiter</text>
+  <text x="305" y="456" text-anchor="middle" fill="#94A3B8" font-size="9">reset → step × N</text>
+  <text x="435" y="424" text-anchor="middle" fill="#CBD5E1" font-size="10">balance_1dof</text>
+  <text x="435" y="440" text-anchor="middle" fill="#94A3B8" font-size="9">inverted pendulum</text>
+  <text x="435" y="456" text-anchor="middle" fill="#94A3B8" font-size="9">reward · done check</text>
+  <!-- connector dots inside world -->
+  <line x1="220" y1="420" x2="250" y2="420" stroke="#475569" stroke-width="1"/>
+  <line x1="360" y1="420" x2="390" y2="420" stroke="#475569" stroke-width="1"/>
+
+  <!-- ── TELEMETRY BOX ── -->
+  <rect x="570" y="384" width="270" height="100" rx="10" fill="#1E293B" stroke="#06B6D4" stroke-width="1.5"/>
+  <text x="705" y="404" text-anchor="middle" fill="#67E8F9" font-size="11" font-weight="600" letter-spacing="1">TELEMETRY</text>
+  <text x="655" y="424" text-anchor="middle" fill="#CBD5E1" font-size="10">EpisodeLogger</text>
+  <text x="655" y="440" text-anchor="middle" fill="#94A3B8" font-size="9">JSONL · flags</text>
+  <text x="655" y="456" text-anchor="middle" fill="#94A3B8" font-size="9">(x_t, a_t, r_t)</text>
+  <text x="775" y="424" text-anchor="middle" fill="#CBD5E1" font-size="10">LoopProfiler</text>
+  <text x="775" y="440" text-anchor="middle" fill="#94A3B8" font-size="9">latency/phase</text>
+  <text x="775" y="456" text-anchor="middle" fill="#94A3B8" font-size="9">novelty L2</text>
+  <line x1="710" y1="420" x2="730" y2="420" stroke="#475569" stroke-width="1"/>
+
+  <!-- ── BOTTOM LABEL ── -->
+  <text x="450" y="510" text-anchor="middle" fill="#475569" font-size="10">body/ and world/ never import from brain_interface/ · telemetry/ never imports from brain_interface/ or world/</text>
+  <text x="450" y="526" text-anchor="middle" fill="#334155" font-size="10">github.com/AngelTroncoso/robotica50 · Python 3.11+ · Pydantic v2 · NumPy</text>
+
+  <!-- Arrow markers -->
+  <defs>
+    <marker id="arr-purple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#6366F1"/>
+    </marker>
+    <marker id="arr-green" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#22C55E"/>
+    </marker>
+  </defs>
+</svg>
