@@ -55,6 +55,93 @@ def _startup() -> None:
 # LLM Brain
 # ---------------------------------------------------------------------------
 
+class GeminiBrain(ExternalBrainStub):
+    """Controls the pendulum using Google Gemini (free tier).
+
+    Requires GEMINI_API_KEY environment variable.
+    Get a free key at https://aistudio.google.com/app/apikey
+    """
+
+    def __init__(self, model: str = "gemini-2.0-flash") -> None:
+        try:
+            import google.generativeai as genai
+            self._genai = genai
+        except ImportError as exc:
+            raise ImportError(
+                "google-generativeai package required: pip install google-generativeai"
+            ) from exc
+
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY environment variable is not set")
+
+        self._genai.configure(api_key=api_key)
+        self._model_name = model
+        self._chat = None          # initialised on first perceive
+        self._last_obs: Observation | None = None
+
+    def _get_chat(self):
+        if self._chat is None:
+            model = self._genai.GenerativeModel(
+                model_name=self._model_name,
+                system_instruction=(
+                    "You are a motor controller for a 1-DOF inverted pendulum. "
+                    "Your goal is to keep the pendulum upright (angle θ = 0). "
+                    "Each turn you receive the current state and must reply with "
+                    "ONLY a single number between -5.0 and 5.0: the torque to apply. "
+                    "Positive torque pushes right, negative pushes left. "
+                    "No explanation, no units — just the number."
+                ),
+            )
+            self._chat = model.start_chat(history=[])
+        return self._chat
+
+    def perceive(self, obs: Observation, symbolic_context: dict | None = None) -> None:
+        self._last_obs = obs
+
+    def decide(self) -> Action:
+        obs = self._last_obs
+        if obs is None:
+            return Action(joint_torques=[0.0])
+
+        msg = (
+            f"θ={obs.joint_positions[0]:.4f} rad  "
+            f"ω={obs.joint_velocities[0]:.4f} rad/s  "
+            f"energy={obs.vital_signs.energy:.2f}  "
+            f"viability={obs.vital_signs.viability:.2f}"
+        )
+
+        try:
+            response = self._get_chat().send_message(msg)
+            reply = response.text.strip()
+        except Exception:
+            reply = "0.0"
+
+        import re
+        try:
+            torque = float(reply)
+        except ValueError:
+            nums = re.findall(r"-?\d+\.?\d*", reply)
+            torque = float(nums[0]) if nums else 0.0
+
+        torque = max(-5.0, min(5.0, torque))
+        return Action(joint_torques=[torque])
+
+    def learn_step(
+        self,
+        obs: Observation,
+        action: Action,
+        reward: float,
+        next_obs: Observation,
+        done: bool,
+    ) -> None:
+        # Append reward as context so Gemini can observe outcome of its action
+        try:
+            self._get_chat().send_message(f"[reward={reward:.4f}]")
+        except Exception:
+            pass
+
+
 class LLMBrain(ExternalBrainStub):
     """Controls the pendulum by asking GPT for a torque value each step.
 
@@ -164,11 +251,21 @@ class EpisodeRequest(BaseModel):
     max_steps: int = Field(default=200, description="Maximum steps per episode.")
     brain: str = Field(
         default="dummy",
-        description="Brain type: 'dummy' (random policy) or 'openai' (GPT controller).",
+        description="Brain type: 'dummy' (random policy), 'openai' (GPT), or 'gemini' (Gemini free tier).",
     )
     openai_model: str = Field(
         default="gpt-4o-mini",
         description="OpenAI model to use when brain='openai'.",
+    )
+    gemini_model: str = Field(
+        default="gemini-3.5-flash-lite",
+        description=(
+            "Gemini model (free tier). Options: "
+            "'gemini-4-hydrogen' (most capable), "
+            "'gemini-3.8-flash' (~5 RPM free), "
+            "'gemini-3.5-flash-lite' (~15 RPM free, default), "
+            "'gemini-3.1-flash-lite' (~15 RPM free)."
+        ),
     )
 
 
@@ -241,7 +338,8 @@ def _parse_trajectory_from_jsonl(path: str) -> list[dict[str, Any]]:
 def _build_brain(req: EpisodeRequest, body_config: BodyConfig):
     if req.brain == "openai":
         return LLMBrain(model=req.openai_model)
-    # Default: dummy random policy
+    if req.brain == "gemini":
+        return GeminiBrain(model=req.gemini_model)
     return DummyBrain.from_body_config(
         body_config,
         rng=np.random.default_rng(req.seed) if req.seed is not None else None,
@@ -273,7 +371,7 @@ def _run_episode(req: EpisodeRequest) -> tuple[EpisodeSummary, list[dict[str, An
 
     scenario = Balance1DOF(body_config=body_config, sim_config=sim_config)
     brain = _build_brain(req, body_config)
-    brain_label = req.brain if req.brain == "openai" else "dummy"
+    brain_label = req.brain if req.brain in ("openai", "gemini") else "dummy"
 
     profiler = LoopProfiler()
     traj_store = TrajectoryStore()
