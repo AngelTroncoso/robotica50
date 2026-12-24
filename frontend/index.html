@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ROBOTICA // NEURAL PENDULUM CONTROL SYSTEM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+  <!-- Background layers -->
+  <div id="grid-bg"></div>
+  <div id="scanlines"></div>
+
+  <!-- Header -->
+  <header>
+    <h1>🤖 ROBOTICA // NEURAL PENDULUM CONTROL SYSTEM</h1>
+    <p id="subtitle">&nbsp;</p>
+  </header>
+
+  <!-- Main 3-column layout -->
+  <main class="grid-3col">
+
+    <!-- CONTROL PANEL -->
+    <section id="control-panel" class="panel">
+      <h2>◈ CONTROL PANEL</h2>
+
+      <!-- Brain selection -->
+      <div class="radio-group">
+        <label class="radio-label">
+          <input type="radio" name="brain" value="dummy" checked />
+          <span>DUMMY</span>
+          <span class="radio-hint">random policy</span>
+        </label>
+        <label class="radio-label">
+          <input type="radio" name="brain" value="gemini" />
+          <span>GEMINI</span>
+          <span class="radio-hint">google AI</span>
+        </label>
+        <label class="radio-label">
+          <input type="radio" name="brain" value="openai" />
+          <span>OPENAI</span>
+          <span class="radio-hint">gpt model</span>
+        </label>
+      </div>
+
+      <!-- Gemini model selector (hidden unless gemini selected) -->
+      <div id="gemini-model-row" style="display:none; margin-bottom:12px;">
+        <label class="field-label">GEMINI MODEL</label>
+        <select id="gemini-model">
+          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
+          <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+        </select>
+      </div>
+
+      <!-- Steps slider -->
+      <div class="field-group">
+        <label class="field-label">MAX STEPS: <span id="steps-value">30</span></label>
+        <input type="range" id="steps-slider" min="10" max="200" value="30" />
+      </div>
+
+      <!-- Seed input -->
+      <div class="field-group">
+        <label class="field-label">SEED</label>
+        <input type="number" id="seed-input" value="42" min="0" />
+      </div>
+
+      <!-- Action buttons -->
+      <button class="btn" id="launch-btn">▶ LAUNCH</button>
+      <button class="btn" id="reset-btn">⏹ RESET</button>
+
+      <!-- Status message -->
+      <div id="status-msg">SYSTEM IDLE — SELECT BRAIN AND LAUNCH</div>
+    </section>
+
+    <!-- PENDULUM CANVAS -->
+    <section id="pendulum-section" class="panel">
+      <h2>◈ PENDULUM VISUALIZER</h2>
+      <canvas id="pendulum-canvas" width="400" height="400"></canvas>
+    </section>
+
+    <!-- TELEMETRY FEED -->
+    <section id="telemetry-section" class="panel">
+      <h2>◈ TELEMETRY FEED</h2>
+
+      <div id="telemetry-values">
+
+        <div class="metric-row" id="metric-theta">
+          <div class="metric-label">θ ANGLE (rad)</div>
+          <div class="metric-value" id="val-theta">—</div>
+          <div class="bar"><div class="bar-fill" id="bar-theta"></div></div>
+        </div>
+
+        <div class="metric-row" id="metric-omega">
+          <div class="metric-label">ω VELOCITY (rad/s)</div>
+          <div class="metric-value" id="val-omega">—</div>
+          <div class="bar"><div class="bar-fill" id="bar-omega"></div></div>
+        </div>
+
+        <div class="metric-row" id="metric-torque">
+          <div class="metric-label">τ TORQUE (N·m)</div>
+          <div class="metric-value" id="val-torque">—</div>
+          <div class="bar"><div class="bar-fill" id="bar-torque"></div></div>
+        </div>
+
+        <div class="metric-row" id="metric-viability">
+          <div class="metric-label">◉ VIABILITY</div>
+          <div class="metric-value" id="val-viability">—</div>
+          <div class="bar"><div class="bar-fill" id="bar-viability"></div></div>
+        </div>
+
+        <div class="metric-row" id="metric-reward">
+          <div class="metric-label">★ REWARD</div>
+          <div class="metric-value" id="val-reward">—</div>
+          <div class="bar"><div class="bar-fill" id="bar-reward"></div></div>
+        </div>
+
+      </div>
+
+      <div id="telemetry-log"></div>
+    </section>
+
+  </main>
+
+  <!-- TRAJECTORY CHART -->
+  <section id="chart-section">
+    <div class="panel" style="height:100%;">
+      <h2>◈ TRAJECTORY GRAPH</h2>
+      <canvas id="trajectory-chart"></canvas>
+    </div>
+  </section>
+
+  <!-- EPISODE SUMMARY -->
+  <section id="summary-section">
+    <div class="panel">
+      <h2>◈ EPISODE SUMMARY</h2>
+      <div id="summary-cards">
+        <div class="summary-card" id="card-steps">
+          <div class="card-icon">🔢</div>
+          <div class="card-value" id="cv-steps">—</div>
+          <div class="card-label">STEPS</div>
+        </div>
+        <div class="summary-card" id="card-reward">
+          <div class="card-icon">💰</div>
+          <div class="card-value" id="cv-reward">—</div>
+          <div class="card-label">TOTAL REWARD</div>
+        </div>
+        <div class="summary-card" id="card-clamps">
+          <div class="card-icon">⚡</div>
+          <div class="card-value" id="cv-clamps">—</div>
+          <div class="card-label">CLAMPS</div>
+        </div>
+        <div class="summary-card" id="card-watchdog">
+          <div class="card-icon">🐕</div>
+          <div class="card-value" id="cv-watchdog">—</div>
+          <div class="card-label">WATCHDOG</div>
+        </div>
+        <div class="summary-card" id="card-latency">
+          <div class="card-icon">⏱</div>
+          <div class="card-value" id="cv-latency">—</div>
+          <div class="card-label">AVG LATENCY</div>
+        </div>
+        <div class="summary-card" id="card-brain">
+          <div class="card-icon">🧠</div>
+          <div class="card-value" id="cv-brain">—</div>
+          <div class="card-label">BRAIN USED</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>
