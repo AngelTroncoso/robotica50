@@ -149,9 +149,11 @@ class SimLoop:
 
             obs = next_obs
 
-            # 4. Rate-limit
+            # 4. Rate-limit — skip if brain is slower than dt (e.g. LLM)
             elapsed = time.perf_counter() - step_start
-            time.sleep(max(0.0, dt - elapsed))
+            sleep_s = dt - elapsed
+            if sleep_s > 0 and elapsed < dt:
+                time.sleep(sleep_s)
 
             if done:
                 break

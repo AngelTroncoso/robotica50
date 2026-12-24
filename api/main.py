@@ -150,7 +150,7 @@ class EpisodeRequest(BaseModel):
     dt: float = Field(default=0.02, description="Simulation timestep in seconds.")
     gravity: float = Field(default=-9.81, description="Gravitational acceleration (m/s²).")
     noise_std: float = Field(default=0.01, description="Gaussian sensor noise std deviation.")
-    brain_timeout_ms: float = Field(default=200.0, description="Watchdog timeout per step (ms). Increase for LLM.")
+    brain_timeout_ms: float = Field(default=10000.0, description="Watchdog timeout per step (ms). Use 10000+ for LLM, 50 for dummy.")
     safe_stop_viability: float = Field(default=0.2, description="Viability threshold for safe-stop.")
     max_steps: int = Field(default=200, description="Maximum steps per episode.")
     brain: str = Field(
