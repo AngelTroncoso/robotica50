@@ -60,41 +60,36 @@ class GeminiBrain(ExternalBrainStub):
 
     Requires GEMINI_API_KEY environment variable.
     Get a free key at https://aistudio.google.com/app/apikey
+    Uses the new google-genai SDK (google.genai).
     """
 
     def __init__(self, model: str = "gemini-2.0-flash") -> None:
         try:
-            import google.generativeai as genai
+            from google import genai
+            from google.genai import types
             self._genai = genai
+            self._types = types
         except ImportError as exc:
             raise ImportError(
-                "google-generativeai package required: pip install google-generativeai"
+                "google-genai package required: pip install google-genai"
             ) from exc
 
         api_key = os.environ.get("GEMINI_API_KEY")
         if not api_key:
             raise ValueError("GEMINI_API_KEY environment variable is not set")
 
-        self._genai.configure(api_key=api_key)
+        self._client = genai.Client(api_key=api_key)
         self._model_name = model
-        self._chat = None          # initialised on first perceive
+        self._system = (
+            "You are a motor controller for a 1-DOF inverted pendulum. "
+            "Your goal is to keep the pendulum upright (angle θ = 0). "
+            "Each turn you receive the current state and must reply with "
+            "ONLY a single number between -5.0 and 5.0: the torque to apply. "
+            "Positive torque pushes right, negative pushes left. "
+            "No explanation, no units — just the number."
+        )
+        self._history: list[str] = []
         self._last_obs: Observation | None = None
-
-    def _get_chat(self):
-        if self._chat is None:
-            model = self._genai.GenerativeModel(
-                model_name=self._model_name,
-                system_instruction=(
-                    "You are a motor controller for a 1-DOF inverted pendulum. "
-                    "Your goal is to keep the pendulum upright (angle θ = 0). "
-                    "Each turn you receive the current state and must reply with "
-                    "ONLY a single number between -5.0 and 5.0: the torque to apply. "
-                    "Positive torque pushes right, negative pushes left. "
-                    "No explanation, no units — just the number."
-                ),
-            )
-            self._chat = model.start_chat(history=[])
-        return self._chat
 
     def perceive(self, obs: Observation, symbolic_context: dict | None = None) -> None:
         self._last_obs = obs
@@ -111,9 +106,22 @@ class GeminiBrain(ExternalBrainStub):
             f"viability={obs.vital_signs.viability:.2f}"
         )
 
+        # Build contents: flat list of alternating user/model strings
+        contents = self._history + [msg]
+
         try:
-            response = self._get_chat().send_message(msg)
+            response = self._client.models.generate_content(
+                model=self._model_name,
+                contents=contents,
+                config=self._types.GenerateContentConfig(
+                    system_instruction=self._system,
+                    max_output_tokens=16,
+                    temperature=0.2,
+                ),
+            )
             reply = response.text.strip()
+            self._history.append(msg)
+            self._history.append(reply)
         except Exception:
             reply = "0.0"
 
@@ -135,11 +143,8 @@ class GeminiBrain(ExternalBrainStub):
         next_obs: Observation,
         done: bool,
     ) -> None:
-        # Append reward as context so Gemini can observe outcome of its action
-        try:
-            self._get_chat().send_message(f"[reward={reward:.4f}]")
-        except Exception:
-            pass
+        if self._history:
+            self._history.append(f"[reward={reward:.4f}]")
 
 
 class LLMBrain(ExternalBrainStub):
