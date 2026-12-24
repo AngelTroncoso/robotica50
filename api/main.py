@@ -67,6 +67,7 @@ class LLMBrain(ExternalBrainStub):
     def __init__(self, model: str = "gpt-4o-mini") -> None:
         try:
             import openai
+            self._openai = openai
         except ImportError as exc:
             raise ImportError("openai package required: pip install openai") from exc
 
@@ -74,21 +75,17 @@ class LLMBrain(ExternalBrainStub):
         if not api_key:
             raise ValueError("OPENAI_API_KEY environment variable is not set")
 
-        self._client = openai.OpenAI(api_key=api_key)
+        self._client = self._openai.OpenAI(api_key=api_key)
         self._model = model
-        self._messages: list[dict[str, str]] = [
-            {
-                "role": "system",
-                "content": (
-                    "You are a motor controller for a 1-DOF inverted pendulum. "
-                    "Your goal is to keep the pendulum upright (angle θ = 0). "
-                    "Each turn you receive the current state and must reply with "
-                    "ONLY a single number between -5.0 and 5.0: the torque to apply. "
-                    "Positive torque pushes right, negative pushes left. "
-                    "No explanation, no units — just the number."
-                ),
-            }
-        ]
+        self._system = (
+            "You are a motor controller for a 1-DOF inverted pendulum. "
+            "Your goal is to keep the pendulum upright (angle θ = 0). "
+            "Each turn you receive the current state and must reply with "
+            "ONLY a single number between -5.0 and 5.0: the torque to apply. "
+            "Positive torque pushes right, negative pushes left. "
+            "No explanation, no units — just the number."
+        )
+        self._history: list[dict[str, str]] = []
         self._last_obs: Observation | None = None
 
     def perceive(self, obs: Observation, symbolic_context: dict | None = None) -> None:
@@ -105,25 +102,33 @@ class LLMBrain(ExternalBrainStub):
             f"energy={obs.vital_signs.energy:.2f}  "
             f"viability={obs.vital_signs.viability:.2f}"
         )
-        self._messages.append({"role": "user", "content": user_msg})
+        self._history.append({"role": "user", "content": user_msg})
 
-        response = self._client.chat.completions.create(
-            model=self._model,
-            messages=self._messages,
-            max_tokens=10,
-            temperature=0.2,
-        )
-        reply = response.choices[0].message.content.strip()
-        self._messages.append({"role": "assistant", "content": reply})
+        messages = [{"role": "system", "content": self._system}] + self._history
 
+        try:
+            response = self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,
+                max_tokens=16,
+                temperature=0.2,
+            )
+            reply = response.choices[0].message.content.strip()
+        except Exception:
+            reply = "0.0"
+
+        self._history.append({"role": "assistant", "content": reply})
+
+        # Parse: try direct float, then extract first number, then default 0
+        import re
         try:
             torque = float(reply)
         except ValueError:
-            # If the LLM returned something non-numeric, extract the first number
-            import re
             nums = re.findall(r"-?\d+\.?\d*", reply)
             torque = float(nums[0]) if nums else 0.0
 
+        # Clamp to safe range regardless of what the LLM returned
+        torque = max(-5.0, min(5.0, torque))
         return Action(joint_torques=[torque])
 
     def learn_step(
@@ -134,11 +139,15 @@ class LLMBrain(ExternalBrainStub):
         next_obs: Observation,
         done: bool,
     ) -> None:
-        # Optionally feed the reward back into the conversation so the LLM
-        # can adapt its strategy within the episode.
-        self._messages.append(
-            {"role": "user", "content": f"[reward={reward:.4f}]"}
-        )
+        # Append reward as a system note — not as a user turn to avoid
+        # confusing the alternating user/assistant pattern.
+        if self._history:
+            last = self._history[-1]
+            if last["role"] == "assistant":
+                self._history[-1] = {
+                    "role": "assistant",
+                    "content": last["content"] + f"  [reward={reward:.4f}]",
+                }
 
 
 # ---------------------------------------------------------------------------
