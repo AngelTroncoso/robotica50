@@ -2,7 +2,7 @@
   "id": "FEAT-002",
   "type": "feat",
   "description": "Body layer implementation: all modules under body/ — SimConfig, Joint, BodyConfig, constraint functions, Sensor, Actuator, Observation/VitalSigns/Action types, Regulator, and VitalSigns re-export. Depends on FEAT-001 (editable install must be in place).",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "Create body/sim_config.py with SimConfig(BaseModel): dt:float=0.02, gravity:float=-9.81, seed:int|None=None, brain_timeout_ms:float=50.0, noise_std:float=0.01, safe_stop_viability:float=0.2. Update body/__init__.py to export SimConfig.",
     "Create body/morphology/joint.py with Joint as a mutable dataclass (not frozen): fields name:str, position:float, velocity:float, torque:float, limits:tuple[float,float], torque_max:float, friction:float, inertia:float, locked:bool=False. __post_init__ asserts limits[0]<=limits[1], torque_max>0, inertia>0 (raises ValueError). clamp_position(self)->None: returns immediately if locked, else sets self.position=max(limits[0],min(limits[1],self.position)). apply_friction(self,dt:float)->None: returns immediately if locked, else self.velocity -= self.friction*self.velocity*dt (docstring: must NOT be called after step_physics for same joint).",
@@ -28,5 +28,5 @@
     "After FEAT-007 tests exist: python -m pytest tests/test_morphology.py tests/test_homeostasis.py tests/test_sensors_actuators.py -v — all pass."
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "All body/ modules created and verified. Key implementation notes for later steps: (1) Joint is a plain mutable dataclass — Pydantic models using it must set arbitrary_types_allowed=True (already done in BodyConfig). (2) Sensor must be recreated inside scenario.reset() after the episode RNG is established, because Sensor stores an rng reference. (3) Actuator.apply returns (0.0, False) for locked joints — was_clamped does NOT fire on locking, only on torque-limit clamping. (4) Regulator is stateless; callers own the VitalSigns object. (5) VitalSigns.viability is a regular Pydantic field — Regulator computes and passes it explicitly; it is not auto-derived. (6) constraints.py imports SimConfig from body.sim_config (not from world/) to avoid import cycles. (7) body/__init__.py already exports SimConfig from FEAT-001 and was not modified."
 }
