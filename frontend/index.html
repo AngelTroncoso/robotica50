@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROBOTICA // NEURAL PENDULUM CONTROL SYSTEM</title>
+  <meta name="description" content="Simulated decoupled body for AI integration controlling a 1-DOF inverted pendulum with live telemetry and trajectory visualization." />
+  <meta property="og:title" content="ROBOTICA // NEURAL PENDULUM CONTROL SYSTEM" />
+  <meta property="og:description" content="Simulated decoupled body for AI integration controlling a 1-DOF inverted pendulum with live telemetry and trajectory visualization." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
@@ -41,9 +44,14 @@
           <span class="radio-hint">google AI</span>
         </label>
         <label class="radio-label">
+          <input type="radio" name="brain" value="openrouter" />
+          <span>OPENROUTER</span>
+          <span class="radio-hint">multi-model</span>
+        </label>
+        <label class="radio-label">
           <input type="radio" name="brain" value="openai" />
           <span>OPENAI</span>
-          <span class="radio-hint">gpt model</span>
+          <span class="radio-hint">requiere saldo</span>
         </label>
       </div>
 
@@ -51,9 +59,34 @@
       <div id="gemini-model-row" style="display:none; margin-bottom:12px;">
         <label class="field-label">GEMINI MODEL</label>
         <select id="gemini-model">
-          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
           <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
-          <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+          <option value="gemini-helium">gemini-helium</option>
+          <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+        </select>
+      </div>
+
+      <!-- OpenRouter model selector (hidden unless openrouter selected) -->
+      <div id="openrouter-model-row" style="display:none; margin-bottom:12px;">
+        <label class="field-label">OPENROUTER MODEL</label>
+        <select id="openrouter-model">
+          <option value="openrouter/auto" selected>openrouter/auto</option>
+          <option value="openrouter/free">openrouter/free</option>
+          <option value="meta-llama/llama-3.3-70b-instruct:free">llama-3.3-70b-instruct:free</option>
+          <option value="openai/gpt-4o-mini">openai/gpt-4o-mini</option>
+          <option value="deepseek/deepseek-chat">deepseek/deepseek-chat</option>
+          <option value="anthropic/claude-3.5-haiku">anthropic/claude-3.5-haiku</option>
+          <option value="google/gemini-2.5-flash">google/gemini-2.5-flash</option>
+        </select>
+      </div>
+
+      <!-- OpenAI model selector (hidden unless openai selected) -->
+      <div id="openai-model-row" style="display:none; margin-bottom:12px;">
+        <label class="field-label">OPENAI MODEL</label>
+        <select id="openai-model">
+          <option value="gpt-5.4-mini" selected>gpt-5.4-mini</option>
+          <option value="gpt-5.5">gpt-5.5</option>
+          <option value="gpt-5.5-pro">gpt-5.5-pro</option>
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
         </select>
       </div>
 
@@ -168,6 +201,62 @@
           <div class="card-icon">🧠</div>
           <div class="card-value" id="cv-brain">—</div>
           <div class="card-label">BRAIN USED</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- EMBODIED LOOP & PROJECT GUIDE -->
+  <section id="learning-section">
+    <div class="panel">
+      <h2>◈ EMBODIED LOOP &amp; AGENT LEARNING</h2>
+
+      <div class="cycle-grid">
+        <div class="cycle-node" id="cycle-perceive">
+          <div class="cycle-step-num">01 // PERCEIVE</div>
+          <div class="cycle-title">Sensores del Cuerpo</div>
+          <div class="cycle-desc">Lee ángulo θ (con ruido gaussiano), velocidad ω y signos vitales (energía, viabilidad).</div>
+        </div>
+        <div class="cycle-node" id="cycle-decide">
+          <div class="cycle-step-num">02 // DECIDE</div>
+          <div class="cycle-title">Cerebro / IA</div>
+          <div class="cycle-desc">El Brain elegido responde con un torque τ ∈ [-5, +5] N·m bajo vigilancia de timeout.</div>
+        </div>
+        <div class="cycle-node" id="cycle-step">
+          <div class="cycle-step-num">03 // ACT &amp; HOMEOSTASIS</div>
+          <div class="cycle-title">Física y Regulación</div>
+          <div class="cycle-desc">Integra el movimiento del péndulo y actualiza energía, temperatura y viabilidad interna.</div>
+        </div>
+        <div class="cycle-node" id="cycle-learn">
+          <div class="cycle-step-num">04 // LEARN_STEP</div>
+          <div class="cycle-title">Aprendizaje en Contexto</div>
+          <div class="cycle-desc">Devuelve la recompensa r = -|θ| - 0.1|ω| - 0.01|τ| al historial para ajustar el siguiente paso.</div>
+        </div>
+      </div>
+
+      <div class="insight-grid">
+        <div class="insight-box">
+          <div class="insight-label">◉ LECTURA E INTERPRETACIÓN EN VIVO</div>
+          <div class="insight-text" id="live-insight-text">Lanza un episodio para ver paso a paso qué percibe el agente, qué torque aplica y cómo reacciona su cuerpo.</div>
+        </div>
+        <div class="insight-box">
+          <div class="insight-label">★ DIAGNÓSTICO DE APRENDIZAJE</div>
+          <div class="insight-text" id="learning-diagnosis-text">Al finalizar el episodio se compara la 1.ª mitad vs 2.ª mitad para evaluar si el modelo logró estabilizar el péndulo (θ → 0).</div>
+        </div>
+      </div>
+
+      <div class="guide-grid">
+        <div class="guide-card">
+          <div class="guide-title">EMBODIMENT (CUERPO DESACOPLADO)</div>
+          <div class="guide-body">El péndulo invertido (1-DOF) posee masa, fricción y límites físicos reales (±90° caída, ±5 N·m de torque). Ningún cerebro puede violar las leyes de la física del simulador.</div>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title">HOMEOSTASIS (VIABILIDAD)</div>
+          <div class="guide-body">Cada torque consume energía y genera calor. Si la viabilidad cae por debajo del 20% o el péndulo supera ±π/2 rad (±90°), el simulador detiene el episodio por seguridad.</div>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title">¿CÓMO APRENDE UN LLM AQUÍ?</div>
+          <div class="guide-body">No entrena pesos en GPU: aprende <em>en contexto</em>. Cada turno recibe su ángulo, velocidad y la recompensa del paso anterior para corregir su próximo torque (el modo DUMMY solo elige al azar como línea base).</div>
         </div>
       </div>
     </div>

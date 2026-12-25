@@ -3,7 +3,7 @@
 // app.js — vanilla JS, no frameworks
 // =====================================================
 
-const API_BASE = 'https://robotica50.onrender.com';
+const API_BASE = '';
 
 // --- STATE ---
 let animationTimer = null;
@@ -26,6 +26,10 @@ let metricViability;
 let summaryCards;
 let subtitleEl;
 let geminiModelRow, geminiModelSelect;
+let openaiModelRow, openaiModelSelect;
+let openrouterModelRow, openrouterModelSelect;
+let liveInsightEl, learningDiagnosisEl;
+let cycleNodes;
 
 // =====================================================
 // TYPEWRITER EFFECT
@@ -382,10 +386,94 @@ function startAnimation(trajectoryData) {
     drawPendulum(step.theta, pendulumTrail.slice(0, -1));
     updateTelemetry(step);
     updateChart(step);
+    updateEmbodiedInsight(step);
 
     setStatus('ANIMATING — STEP ' + (currentStep + 1) + ' / ' + trajectory.length, 'loading');
     currentStep++;
   }, 50);
+}
+
+// =====================================================
+// EMBODIED INSIGHT & LEARNING DIAGNOSIS
+// =====================================================
+
+function setCycleActive(index) {
+  if (!cycleNodes) return;
+  cycleNodes.forEach((node, i) => {
+    node.classList.toggle('active', i === index);
+  });
+}
+
+function updateEmbodiedInsight(step) {
+  if (!liveInsightEl) return;
+
+  const deg = (step.theta * 180) / Math.PI;
+  const absDeg = Math.abs(deg);
+  const side = Math.abs(deg) < 0.5 ? 'en equilibrio vertical' : deg > 0 ? 'inclinado a la derecha' : 'inclinado a la izquierda';
+  const zone = absDeg <= 15 ? 'ZONA SEGURA (±15°)' : absDeg >= 60 ? 'ZONA CRÍTICA (>±60°)' : 'ZONA DE CORRECCIÓN';
+
+  const torqueDir =
+    Math.abs(step.torque) < 0.05
+      ? 'sin empuje neto'
+      : step.torque > 0
+        ? 'empuja hacia la derecha'
+        : 'empuja hacia la izquierda';
+
+  const clampNote = step.clamped ? ' [TORQUE LIMITADO A ±5 N·m]' : '';
+  const energyText = typeof step.energy === 'number' ? ` · Energía ${(step.energy * 100).toFixed(1)}%` : '';
+  const tempText = typeof step.temperature === 'number' ? ` · Temp ${(step.temperature * 100).toFixed(1)}%` : '';
+
+  setCycleActive(step.t % 4);
+
+  liveInsightEl.textContent =
+    `Paso ${step.t}: péndulo ${side} (${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°, ${zone}) a ω=${step.omega.toFixed(2)} rad/s. ` +
+    `El cerebro aplicó τ=${step.torque.toFixed(2)} N·m (${torqueDir})${clampNote}. ` +
+    `Viabilidad ${(step.viability * 100).toFixed(1)}%${energyText}${tempText}. ` +
+    `Recompensa r=${step.reward.toFixed(3)} enviada a learn_step() como retroalimentación.`;
+}
+
+function updateLearningDiagnosis(response) {
+  if (!learningDiagnosisEl || !response || !response.trajectory || response.trajectory.length === 0) return;
+
+  setCycleActive(-1);
+  const traj = response.trajectory;
+  const n = traj.length;
+  const last = traj[n - 1];
+  const fell = Math.abs(last.theta) > Math.PI / 2;
+
+  const avgAbsDeg = traj.reduce((acc, s) => acc + Math.abs((s.theta * 180) / Math.PI), 0) / n;
+
+  if (n < 4) {
+    learningDiagnosisEl.textContent =
+      `Episodio corto (${n} pasos). Desviación media |θ|=${avgAbsDeg.toFixed(1)}°. Aumenta MAX STEPS para observar la adaptación paso a paso.`;
+    return;
+  }
+
+  const mid = Math.floor(n / 2);
+  const firstHalf = traj.slice(0, mid);
+  const secondHalf = traj.slice(mid);
+  const meanR1 = firstHalf.reduce((a, s) => a + s.reward, 0) / firstHalf.length;
+  const meanR2 = secondHalf.reduce((a, s) => a + s.reward, 0) / secondHalf.length;
+  const delta = meanR2 - meanR1;
+
+  const brainName = response.brain_used.toUpperCase();
+  const outcome = response.safe_stop_triggered
+    ? 'Detenido por homeostasis (viabilidad < 20%).'
+    : fell
+      ? `El péndulo cayó en el paso ${n} (>±90°).`
+      : `Sobrevivió los ${n} pasos sin caer.`;
+
+  const trend =
+    brainName === 'DUMMY'
+      ? `Modo DUMMY (política aleatoria): no aprende del historial; diferencia 2.ª vs 1.ª mitad = ${delta >= 0 ? '+' : ''}${delta.toFixed(3)}.`
+      : delta > 0.02
+        ? `Aprendizaje en contexto positivo: la recompensa media mejoró de ${meanR1.toFixed(3)} a ${meanR2.toFixed(3)} (+${delta.toFixed(3)}) en la segunda mitad.`
+        : delta < -0.02
+          ? `Deriva detectada: la recompensa media bajó de ${meanR1.toFixed(3)} a ${meanR2.toFixed(3)} (${delta.toFixed(3)}) al acumular inclinación.`
+          : `Comportamiento estable: recompensa media de ${meanR1.toFixed(3)} a ${meanR2.toFixed(3)}.`;
+
+  learningDiagnosisEl.textContent =
+    `${outcome} Desviación angular media: ${avgAbsDeg.toFixed(1)}°. ${trend}`;
 }
 
 // =====================================================
@@ -423,6 +511,8 @@ async function launchEpisode() {
   const steps = parseInt(stepsSlider.value, 10);
   const seed = parseInt(seedInput.value, 10) || 42;
   const geminiModel = geminiModelSelect.value;
+  const openaiModel = openaiModelSelect.value;
+  const openrouterModel = openrouterModelSelect.value;
 
   launchBtn.disabled = true;
   setStatus('CONNECTING TO API...', 'loading');
@@ -440,6 +530,10 @@ async function launchEpisode() {
 
   if (brain === 'gemini') {
     body.gemini_model = geminiModel;
+  } else if (brain === 'openai') {
+    body.openai_model = openaiModel;
+  } else if (brain === 'openrouter') {
+    body.openrouter_model = openrouterModel;
   }
 
   try {
@@ -582,6 +676,8 @@ function showSummary(response) {
       }
     }, idx * 100);
   });
+
+  updateLearningDiagnosis(response);
 }
 
 // =====================================================
@@ -632,6 +728,17 @@ function resetAll() {
   // Hide summary cards
   document.querySelectorAll('.summary-card').forEach(c => c.classList.remove('visible'));
 
+  // Reset embodied insights
+  setCycleActive(-1);
+  if (liveInsightEl) {
+    liveInsightEl.textContent =
+      'Lanza un episodio para ver paso a paso qué percibe el agente, qué torque aplica y cómo reacciona su cuerpo.';
+  }
+  if (learningDiagnosisEl) {
+    learningDiagnosisEl.textContent =
+      'Al finalizar el episodio se compara la 1.ª mitad vs 2.ª mitad para evaluar si el modelo logró estabilizar el péndulo (θ → 0).';
+  }
+
   // Reset status
   setStatus('SYSTEM IDLE — SELECT BRAIN AND LAUNCH', '');
   launchBtn.disabled = false;
@@ -654,6 +761,8 @@ function onBrainChange() {
   }
 
   geminiModelRow.style.display = brain === 'gemini' ? 'block' : 'none';
+  openaiModelRow.style.display = brain === 'openai' ? 'block' : 'none';
+  openrouterModelRow.style.display = brain === 'openrouter' ? 'block' : 'none';
 }
 
 // =====================================================
@@ -674,6 +783,18 @@ document.addEventListener('DOMContentLoaded', () => {
   subtitleEl = document.getElementById('subtitle');
   geminiModelRow = document.getElementById('gemini-model-row');
   geminiModelSelect = document.getElementById('gemini-model');
+  openaiModelRow = document.getElementById('openai-model-row');
+  openaiModelSelect = document.getElementById('openai-model');
+  openrouterModelRow = document.getElementById('openrouter-model-row');
+  openrouterModelSelect = document.getElementById('openrouter-model');
+  liveInsightEl = document.getElementById('live-insight-text');
+  learningDiagnosisEl = document.getElementById('learning-diagnosis-text');
+  cycleNodes = [
+    document.getElementById('cycle-perceive'),
+    document.getElementById('cycle-decide'),
+    document.getElementById('cycle-step'),
+    document.getElementById('cycle-learn'),
+  ].filter(Boolean);
 
   valTheta = document.getElementById('val-theta');
   valOmega = document.getElementById('val-omega');

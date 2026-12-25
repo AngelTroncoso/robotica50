@@ -500,7 +500,11 @@ select:focus {
 #summary-section {
   position: relative;
   z-index: 2;
-  padding: 8px 16px 24px;
+  padding: 8px 16px 12px;
+}
+
+#control-panel {
+  overflow-y: auto;
 }
 
 #summary-section .panel {
@@ -560,6 +564,105 @@ select:focus {
   text-transform: uppercase;
 }
 
+/* ---- Learning & Embodied Loop section ---- */
+#learning-section {
+  position: relative;
+  z-index: 2;
+  padding: 0 16px 28px;
+}
+
+.cycle-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.cycle-node {
+  background: rgba(0, 15, 40, 0.75);
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+
+.cycle-node.active {
+  border-color: var(--cyan);
+  box-shadow: var(--glow-cyan);
+}
+
+.cycle-step-num {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 0.65rem;
+  color: var(--cyan);
+  letter-spacing: 0.12em;
+  margin-bottom: 4px;
+}
+
+.cycle-title {
+  font-size: 0.85rem;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.cycle-desc {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
+.insight-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.insight-box {
+  background: rgba(5, 12, 32, 0.9);
+  border: 1px solid rgba(191, 0, 255, 0.35);
+  padding: 12px 14px;
+}
+
+.insight-label {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 0.68rem;
+  color: var(--violet);
+  letter-spacing: 0.14em;
+  margin-bottom: 6px;
+}
+
+.insight-text {
+  font-size: 0.78rem;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.guide-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.guide-card {
+  background: rgba(0, 10, 30, 0.7);
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+}
+
+.guide-title {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 0.66rem;
+  color: var(--green);
+  letter-spacing: 0.12em;
+  margin-bottom: 6px;
+}
+
+.guide-body {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
 /* ---- Keyframes ---- */
 @keyframes blink {
   50% { opacity: 0; }
@@ -590,5 +693,11 @@ select:focus {
 
   #chart-section {
     height: 200px;
+  }
+
+  .cycle-grid,
+  .insight-grid,
+  .guide-grid {
+    grid-template-columns: 1fr;
   }
 }

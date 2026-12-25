@@ -1,0 +1,8 @@
+{
+  "name": "ROBOTICA // NEURAL PENDULUM CONTROL SYSTEM",
+  "description": "Simulated decoupled body for AI integration controlling a 1-DOF inverted pendulum with live telemetry and trajectory visualization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

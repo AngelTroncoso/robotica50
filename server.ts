@@ -1,0 +1,180 @@
+import path from 'node:path';
+import express, { type Request, type Response } from 'express';
+import { DummyBrain, GeminiBrain, HttpValidationError, OpenAIBrain, OpenRouterBrain } from './src/brains.ts';
+import { SeededRNG } from './src/rng.ts';
+import { Balance1DOF } from './src/simulation.ts';
+import { LoopProfiler, SimLoop } from './src/sim_loop.ts';
+import type {
+  BodyConfig,
+  EpisodeRequest,
+  EpisodeResponse,
+  JointConfig,
+  SimConfig,
+  StepRecord,
+} from './src/types.ts';
+
+const app = express();
+app.use(express.json());
+
+const episodes = new Map<number, StepRecord[]>();
+let episodeCounter = 0;
+
+function nextEpisodeId(): number {
+  const id = episodeCounter;
+  episodeCounter += 1;
+  return id;
+}
+
+const HEALTH = { status: 'ok', project: 'robotica', version: '0.1.0' };
+
+app.get('/health', (_req: Request, res: Response) => {
+  res.json(HEALTH);
+});
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json(HEALTH);
+});
+
+function parseEpisodeRequest(body: unknown): Required<EpisodeRequest> {
+  const raw = (body && typeof body === 'object' ? body : {}) as EpisodeRequest;
+
+  const seed = raw.seed === null ? null : typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? raw.seed : 42;
+  const dt = typeof raw.dt === 'number' && Number.isFinite(raw.dt) && raw.dt > 0 ? raw.dt : 0.02;
+  const gravity = typeof raw.gravity === 'number' && Number.isFinite(raw.gravity) ? raw.gravity : -9.81;
+  const noise_std = typeof raw.noise_std === 'number' && Number.isFinite(raw.noise_std) && raw.noise_std >= 0 ? raw.noise_std : 0.01;
+  const brain_timeout_ms =
+    typeof raw.brain_timeout_ms === 'number' && Number.isFinite(raw.brain_timeout_ms) && raw.brain_timeout_ms > 0
+      ? raw.brain_timeout_ms
+      : 10000.0;
+  const safe_stop_viability =
+    typeof raw.safe_stop_viability === 'number' && Number.isFinite(raw.safe_stop_viability)
+      ? raw.safe_stop_viability
+      : 0.2;
+  const max_steps =
+    typeof raw.max_steps === 'number' && Number.isFinite(raw.max_steps) && raw.max_steps >= 1
+      ? Math.min(1000, Math.floor(raw.max_steps))
+      : 200;
+  const brain = typeof raw.brain === 'string' ? raw.brain : 'dummy';
+  const openai_model = typeof raw.openai_model === 'string' ? raw.openai_model : 'gpt-5.4-mini';
+  const gemini_model = typeof raw.gemini_model === 'string' ? raw.gemini_model : 'gemini-3.5-flash-lite';
+  const openrouter_model = typeof raw.openrouter_model === 'string' ? raw.openrouter_model : 'openrouter/auto';
+
+  return {
+    seed,
+    dt,
+    gravity,
+    noise_std,
+    brain_timeout_ms,
+    safe_stop_viability,
+    max_steps,
+    brain,
+    openai_model,
+    gemini_model,
+    openrouter_model,
+  };
+}
+
+app.post('/episode', async (req: Request, res: Response) => {
+  try {
+    const parsed = parseEpisodeRequest(req.body);
+    const episodeId = nextEpisodeId();
+
+    const joint: JointConfig = {
+      name: 'pendulum',
+      position: 0.0,
+      velocity: 0.0,
+      torque: 0.0,
+      limits: [-3.14159, 3.14159],
+      torque_max: 5.0,
+      friction: 0.1,
+      inertia: 0.1,
+    };
+
+    const bodyConfig: BodyConfig = {
+      joints: [joint],
+      total_mass: 1.0,
+      center_of_mass: [0.5],
+    };
+
+    const simConfig: SimConfig = {
+      dt: parsed.dt,
+      gravity: parsed.gravity,
+      seed: parsed.seed,
+      brain_timeout_ms: parsed.brain_timeout_ms,
+      noise_std: parsed.noise_std,
+      safe_stop_viability: parsed.safe_stop_viability,
+    };
+
+    const scenario = new Balance1DOF(bodyConfig, simConfig);
+
+    let brain;
+    let brainLabel = 'dummy';
+    if (parsed.brain === 'openai') {
+      brain = new OpenAIBrain(parsed.openai_model);
+      brainLabel = 'openai';
+    } else if (parsed.brain === 'gemini') {
+      brain = new GeminiBrain(parsed.gemini_model);
+      brainLabel = 'gemini';
+    } else if (parsed.brain === 'openrouter') {
+      brain = new OpenRouterBrain(parsed.openrouter_model);
+      brainLabel = 'openrouter';
+    } else {
+      brain = DummyBrain.fromBodyConfig(bodyConfig, new SeededRNG(parsed.seed));
+    }
+
+    const profiler = new LoopProfiler();
+    const loop = new SimLoop({
+      scenario,
+      brain,
+      simConfig,
+      profiler,
+      maxSteps: parsed.max_steps,
+      brainTimeoutMs: parsed.brain_timeout_ms,
+    });
+
+    const { summary, trajectory } = await loop.runEpisode(episodeId);
+    episodes.set(summary.episode_id, trajectory);
+
+    const response: EpisodeResponse = {
+      episode_id: summary.episode_id,
+      brain_used: brainLabel,
+      total_steps: summary.total_steps,
+      total_reward: summary.total_reward,
+      clamp_count: summary.clamp_count,
+      watchdog_count: summary.watchdog_count,
+      safe_stop_triggered: summary.safe_stop_triggered,
+      mean_latency_ms: summary.mean_latency_ms,
+      trajectory,
+    };
+
+    res.json(response);
+  } catch (err) {
+    if (err instanceof HttpValidationError) {
+      res.status(err.statusCode).json({ detail: err.message });
+      return;
+    }
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    res.status(500).json({ detail: message });
+  }
+});
+
+app.get('/episode/:episode_id/trajectory', (req: Request, res: Response) => {
+  const episodeId = Number(req.params.episode_id);
+  if (!Number.isInteger(episodeId) || !episodes.has(episodeId)) {
+    res.status(404).json({ detail: `Episode ${req.params.episode_id} not found` });
+    return;
+  }
+  res.json(episodes.get(episodeId));
+});
+
+const frontendDir = path.join(process.cwd(), 'frontend');
+app.use(express.static(frontendDir));
+
+app.use((_req: Request, res: Response) => {
+  res.sendFile(path.join(frontendDir, 'index.html'));
+});
+
+const port = Number(process.env.PORT) || 3000;
+app.listen(port, '0.0.0.0', () => {
+  console.log(`Robotica server listening on http://0.0.0.0:${port}`);
+});
