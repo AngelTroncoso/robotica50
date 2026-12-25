@@ -53,12 +53,13 @@ export class DummyBrain implements BrainAdapter {
 }
 
 function parseTorque(reply: string): number {
-  const trimmed = reply.trim();
+  const withoutThink = reply.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const trimmed = withoutThink || reply.trim();
   const direct = Number(trimmed);
   let torque = Number.isFinite(direct) && trimmed !== '' ? direct : NaN;
   if (Number.isNaN(torque)) {
-    const match = trimmed.match(/-?\d+\.?\d*/);
-    torque = match ? Number(match[0]) : 0.0;
+    const matches = trimmed.match(/-?\d+\.?\d*/g);
+    torque = matches && matches.length > 0 ? Number(matches[matches.length - 1]) : 0.0;
   }
   if (!Number.isFinite(torque)) {
     torque = 0.0;
@@ -174,18 +175,21 @@ export class GeminiBrain implements BrainAdapter {
   }
 }
 
-export class OpenAIBrain implements BrainAdapter {
+export class NvidiaBrain implements BrainAdapter {
   private readonly client: OpenAI;
   private readonly model: string;
   private lastObs: Observation | null = null;
   private readonly history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
 
-  constructor(model = 'gpt-4o-mini') {
-    const apiKey = process.env.OPENAI_API_KEY?.trim();
+  constructor(model = 'meta/llama-3.3-70b-instruct') {
+    const apiKey = process.env.NVIDIA_API_KEY?.trim();
     if (!apiKey) {
-      throw new HttpValidationError('OPENAI_API_KEY environment variable is not set', 400);
+      throw new HttpValidationError('NVIDIA_API_KEY environment variable is not set', 400);
     }
-    this.client = new OpenAI({ apiKey });
+    this.client = new OpenAI({
+      apiKey,
+      baseURL: 'https://integrate.api.nvidia.com/v1',
+    });
     this.model = model;
   }
 
@@ -207,15 +211,21 @@ export class OpenAIBrain implements BrainAdapter {
     this.history.push({ role: 'user', content: userMsg });
 
     const recentHistory = this.history.slice(-20);
-    const isReasoningModel = /^(o1|o3|o4|gpt-5|gpt-6)/.test(this.model);
-    const response = await this.client.chat.completions.create({
+    const isR1 = /deepseek-r1/i.test(this.model);
+    const supportsThinkingToggle = /nemotron|qwen|glm/i.test(this.model);
+    const requestPayload = {
       model: this.model,
       messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...recentHistory],
-      max_completion_tokens: isReasoningModel ? 128 : 32,
-      ...(isReasoningModel ? {} : { temperature: 0.2 }),
-    });
+      max_tokens: isR1 ? 256 : 64,
+      temperature: isR1 ? 0.6 : 0.2,
+      ...(supportsThinkingToggle ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+    };
+    const response = await this.client.chat.completions.create(
+      requestPayload as Parameters<typeof this.client.chat.completions.create>[0],
+    );
 
-    const reply = (response.choices[0]?.message?.content ?? '0.0').trim();
+    const msg = (response as { choices?: Array<{ message?: { content?: string | null; reasoning_content?: string | null } }> }).choices?.[0]?.message;
+    const reply = (msg?.content ?? msg?.reasoning_content ?? '0.0').trim();
     this.history.push({ role: 'assistant', content: reply });
 
     const torque = parseTorque(reply);

@@ -49,9 +49,9 @@
           <span class="radio-hint">multi-model</span>
         </label>
         <label class="radio-label">
-          <input type="radio" name="brain" value="openai" />
-          <span>OPENAI</span>
-          <span class="radio-hint">requiere saldo</span>
+          <input type="radio" name="brain" value="nvidia" />
+          <span>NVIDIA</span>
+          <span class="radio-hint">NIM API</span>
         </label>
       </div>
 
@@ -79,14 +79,15 @@
         </select>
       </div>
 
-      <!-- OpenAI model selector (hidden unless openai selected) -->
-      <div id="openai-model-row" style="display:none; margin-bottom:12px;">
-        <label class="field-label">OPENAI MODEL</label>
-        <select id="openai-model">
-          <option value="gpt-5.4-mini" selected>gpt-5.4-mini</option>
-          <option value="gpt-5.5">gpt-5.5</option>
-          <option value="gpt-5.5-pro">gpt-5.5-pro</option>
-          <option value="gpt-4o-mini">gpt-4o-mini</option>
+      <!-- NVIDIA model selector (hidden unless nvidia selected) -->
+      <div id="nvidia-model-row" style="display:none; margin-bottom:12px;">
+        <label class="field-label">NVIDIA MODEL</label>
+        <select id="nvidia-model">
+          <option value="nvidia/nemotron-3.5-lightning-30b-a3b" selected>nvidia/nemotron-3.5-lightning-30b-a3b</option>
+          <option value="nvidia/nemotron-3.5-bolt-e4b">nvidia/nemotron-3.5-bolt-e4b</option>
+          <option value="nvidia/nemotron-3.5-decision-8b">nvidia/nemotron-3.5-decision-8b</option>
+          <option value="nvidia/nemotron-3.5-super-vl-120b-a12b">nvidia/nemotron-3.5-super-vl-120b-a12b</option>
+          <option value="nvidia/nemotron-3-ultra-550b-a55b">nvidia/nemotron-3-ultra-550b-a55b</option>
         </select>
       </div>
 

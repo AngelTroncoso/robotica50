@@ -58,7 +58,7 @@ export interface EpisodeRequest {
   safe_stop_viability?: number;
   max_steps?: number;
   brain?: string;
-  openai_model?: string;
+  nvidia_model?: string;
   gemini_model?: string;
   openrouter_model?: string;
 }

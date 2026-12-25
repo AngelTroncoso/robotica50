@@ -26,7 +26,7 @@ let metricViability;
 let summaryCards;
 let subtitleEl;
 let geminiModelRow, geminiModelSelect;
-let openaiModelRow, openaiModelSelect;
+let nvidiaModelRow, nvidiaModelSelect;
 let openrouterModelRow, openrouterModelSelect;
 let liveInsightEl, learningDiagnosisEl;
 let cycleNodes;
@@ -511,7 +511,7 @@ async function launchEpisode() {
   const steps = parseInt(stepsSlider.value, 10);
   const seed = parseInt(seedInput.value, 10) || 42;
   const geminiModel = geminiModelSelect.value;
-  const openaiModel = openaiModelSelect.value;
+  const nvidiaModel = nvidiaModelSelect.value;
   const openrouterModel = openrouterModelSelect.value;
 
   launchBtn.disabled = true;
@@ -530,8 +530,8 @@ async function launchEpisode() {
 
   if (brain === 'gemini') {
     body.gemini_model = geminiModel;
-  } else if (brain === 'openai') {
-    body.openai_model = openaiModel;
+  } else if (brain === 'nvidia') {
+    body.nvidia_model = nvidiaModel;
   } else if (brain === 'openrouter') {
     body.openrouter_model = openrouterModel;
   }
@@ -748,6 +748,30 @@ function resetAll() {
 // BRAIN SELECTION HANDLER
 // =====================================================
 
+let nvidiaModelsLoaded = false;
+
+async function loadNvidiaModels() {
+  if (nvidiaModelsLoaded || !nvidiaModelSelect) return;
+  try {
+    const res = await fetch(API_BASE + '/nvidia/models');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!Array.isArray(data.models) || data.models.length === 0) return;
+
+    nvidiaModelSelect.innerHTML = '';
+    data.models.forEach((modelId, idx) => {
+      const opt = document.createElement('option');
+      opt.value = modelId;
+      opt.textContent = modelId;
+      if (idx === 0) opt.selected = true;
+      nvidiaModelSelect.appendChild(opt);
+    });
+    nvidiaModelsLoaded = true;
+  } catch {
+    // Keep fallback options if live fetch fails
+  }
+}
+
 function onBrainChange() {
   const brainRadio = document.querySelector('input[name="brain"]:checked');
   const brain = brainRadio ? brainRadio.value : 'dummy';
@@ -761,8 +785,12 @@ function onBrainChange() {
   }
 
   geminiModelRow.style.display = brain === 'gemini' ? 'block' : 'none';
-  openaiModelRow.style.display = brain === 'openai' ? 'block' : 'none';
+  nvidiaModelRow.style.display = brain === 'nvidia' ? 'block' : 'none';
   openrouterModelRow.style.display = brain === 'openrouter' ? 'block' : 'none';
+
+  if (brain === 'nvidia') {
+    loadNvidiaModels();
+  }
 }
 
 // =====================================================
@@ -783,8 +811,8 @@ document.addEventListener('DOMContentLoaded', () => {
   subtitleEl = document.getElementById('subtitle');
   geminiModelRow = document.getElementById('gemini-model-row');
   geminiModelSelect = document.getElementById('gemini-model');
-  openaiModelRow = document.getElementById('openai-model-row');
-  openaiModelSelect = document.getElementById('openai-model');
+  nvidiaModelRow = document.getElementById('nvidia-model-row');
+  nvidiaModelSelect = document.getElementById('nvidia-model');
   openrouterModelRow = document.getElementById('openrouter-model-row');
   openrouterModelSelect = document.getElementById('openrouter-model');
   liveInsightEl = document.getElementById('live-insight-text');

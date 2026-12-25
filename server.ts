@@ -1,6 +1,6 @@
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
-import { DummyBrain, GeminiBrain, HttpValidationError, OpenAIBrain, OpenRouterBrain } from './src/brains.ts';
+import { DummyBrain, GeminiBrain, HttpValidationError, NvidiaBrain, OpenRouterBrain } from './src/brains.ts';
 import { SeededRNG } from './src/rng.ts';
 import { Balance1DOF } from './src/simulation.ts';
 import { LoopProfiler, SimLoop } from './src/sim_loop.ts';
@@ -55,7 +55,7 @@ function parseEpisodeRequest(body: unknown): Required<EpisodeRequest> {
       ? Math.min(1000, Math.floor(raw.max_steps))
       : 200;
   const brain = typeof raw.brain === 'string' ? raw.brain : 'dummy';
-  const openai_model = typeof raw.openai_model === 'string' ? raw.openai_model : 'gpt-5.4-mini';
+  const nvidia_model = typeof raw.nvidia_model === 'string' ? raw.nvidia_model : 'nvidia/nemotron-3.5-lightning-30b-a3b';
   const gemini_model = typeof raw.gemini_model === 'string' ? raw.gemini_model : 'gemini-3.5-flash-lite';
   const openrouter_model = typeof raw.openrouter_model === 'string' ? raw.openrouter_model : 'openrouter/auto';
 
@@ -68,7 +68,7 @@ function parseEpisodeRequest(body: unknown): Required<EpisodeRequest> {
     safe_stop_viability,
     max_steps,
     brain,
-    openai_model,
+    nvidia_model,
     gemini_model,
     openrouter_model,
   };
@@ -109,9 +109,9 @@ app.post('/episode', async (req: Request, res: Response) => {
 
     let brain;
     let brainLabel = 'dummy';
-    if (parsed.brain === 'openai') {
-      brain = new OpenAIBrain(parsed.openai_model);
-      brainLabel = 'openai';
+    if (parsed.brain === 'nvidia') {
+      brain = new NvidiaBrain(parsed.nvidia_model);
+      brainLabel = 'nvidia';
     } else if (parsed.brain === 'gemini') {
       brain = new GeminiBrain(parsed.gemini_model);
       brainLabel = 'gemini';
@@ -165,6 +165,50 @@ app.get('/episode/:episode_id/trajectory', (req: Request, res: Response) => {
     return;
   }
   res.json(episodes.get(episodeId));
+});
+
+app.get('/nvidia/models', async (_req: Request, res: Response) => {
+  try {
+    const apiKey = process.env.NVIDIA_API_KEY?.trim();
+    const headers: Record<string, string> = {};
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+    const resp = await fetch('https://integrate.api.nvidia.com/v1/models', { headers });
+    if (!resp.ok) {
+      res.status(resp.status).json({ detail: `NVIDIA models fetch failed (${resp.status})` });
+      return;
+    }
+    const payload = (await resp.json()) as { data?: Array<{ id?: string }> };
+    const excludePattern = /(embed|rerank|bge-|e5-|clip|flux|sdxl|stable-diffusion|whisper|parakeet|riva|canary|cosmos|safety|guard|reward|ocr|parse|retriever|deplot|kosmos|paligemma|neva|vila|detector|calibration|gliner|starcoder|omni)/i;
+    const allIds = (payload.data ?? [])
+      .map((m) => m.id)
+      .filter(
+        (id): id is string =>
+          typeof id === 'string' &&
+          id.startsWith('nvidia/') &&
+          !excludePattern.test(id),
+      );
+
+    const priorityScore = (id: string): number => {
+      if (/nemotron-3\.5-lightning/i.test(id)) return 0;
+      if (/nemotron-3\.5-bolt|nemotron-3\.5-decision/i.test(id)) return 1;
+      if (/nemotron-3\.5/i.test(id)) return 2;
+      return 3;
+    };
+
+    allIds.sort((a, b) => {
+      const pa = priorityScore(a);
+      const pb = priorityScore(b);
+      if (pa !== pb) return pa - pb;
+      return a.localeCompare(b);
+    });
+
+    res.json({ models: allIds });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to fetch NVIDIA models';
+    res.status(500).json({ detail: message });
+  }
 });
 
 const frontendDir = path.join(process.cwd(), 'frontend');
